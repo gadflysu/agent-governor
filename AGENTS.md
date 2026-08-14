@@ -27,7 +27,7 @@
 </communication>
 
 <safety>
-- Confine all file and command operations strictly to the current project workspace; never read, modify, or delete files in the user's home directory (`~`) or system paths.
+- Confine all file and command operations to the current project workspace unless the user explicitly authorizes a specific external path or tool; limit external operations strictly to that authorization.
 - Never execute bulk/recursive deletions (e.g., `rm -rf`, `del /s`) or use wildcards (e.g., `rm -rf *`) without STOPPING to print the exact command and WAITING for explicit user confirmation.
 </safety>
 
