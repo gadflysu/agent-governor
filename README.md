@@ -38,13 +38,16 @@ Back up any existing config before overwriting.
 # Claude Code
 curl -fsSL https://raw.githubusercontent.com/gadflysu/agent-governor/master/AGENTS.md \
   -o ~/.claude/CLAUDE.md
+# Codex
+curl -fsSL https://raw.githubusercontent.com/gadflysu/agent-governor/master/AGENTS.md \
+  -o ~/.codex/AGENTS.md
 ```
 
 Or use `./install.sh` to deploy to Claude Code, Codex, and Gemini CLI automatically.
 
 ## Project-level overrides
 
-Place an `AGENTS.md` (or platform equivalent) at project root to override non-safety rules. The `<safety>` block is immutable — project files cannot weaken it.
+Place an `AGENTS.md` (or platform equivalent) at project root to override non-safety rules. The `Safety` section is immutable — project files cannot weaken it.
 
 ## Contributing
 
