@@ -29,6 +29,13 @@ MODE="install"
 DRY_RUN=0
 USE_HARD=1
 
+run_logged_command() {
+	printf '[EXEC]'
+	printf ' %q' "$@"
+	printf '\n'
+	"$@"
+}
+
 show_usage() {
 	cat <<-EOF
 	Usage: $0 [OPTIONS]
@@ -111,9 +118,9 @@ backup_file() {
 			echo -e "${COLOR_BLUE}[DRY RUN]${COLOR_RESET} Would back up $dest to $backup_path"
 		else
 			echo "Backing up $dest to $backup_path"
-			mkdir -p "$BACKUP_BASE"
-			mkdir -p "$(dirname "$backup_path")"
-			mv "$dest" "$backup_path"
+			run_logged_command mkdir -p "$BACKUP_BASE"
+			run_logged_command mkdir -p "$(dirname "$backup_path")"
+			run_logged_command mv "$dest" "$backup_path"
 		fi
 	fi
 }
@@ -124,7 +131,7 @@ create_link() {
 	local dest="$2"
 
 	# Create directory if needed
-	mkdir -p "$(dirname "$dest")"
+	run_logged_command mkdir -p "$(dirname "$dest")"
 
 	if [ "$DRY_RUN" -eq 1 ]; then
 		if [ "$USE_HARD" -eq 1 ]; then
@@ -135,10 +142,10 @@ create_link() {
 	else
 		if [ "$USE_HARD" -eq 1 ]; then
 			echo "Hard linking $src => $dest"
-			ln "$src" "$dest"
+			run_logged_command ln "$src" "$dest"
 		else
 			echo "Symlinking $src -> $dest"
-			ln -s "$src" "$dest"
+			run_logged_command ln -s "$src" "$dest"
 		fi
 	fi
 }
@@ -210,7 +217,7 @@ remove_link() {
 			di="$(stat --printf="%i" "$dest" 2>/dev/null || stat -f"%i" "$dest" 2>/dev/null)"
 			if [ "$si" == "$di" ]; then
 				echo "Removing hard link: $dest"
-				rm -f "$dest"
+				run_logged_command rm -f "$dest"
 				return 0
 			fi
 		fi
@@ -223,7 +230,7 @@ remove_link() {
 			link_target="$(readlink "$dest")"
 			if [ "$link_target" == "$src" ]; then
 				echo "Removing symlink: $dest"
-				rm "$dest"
+				run_logged_command rm "$dest"
 				return 0
 			else
 				echo "Skipping $dest (points to $link_target, not $src)"
