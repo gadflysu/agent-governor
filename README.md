@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Just as a mechanical governor physically cuts power when an engine over-revs, agent-governor triggers hard circuit breakers the moment an AI goes off the rails.
+Just as a mechanical governor physically cuts power when an engine over-revs, Agent Governor triggers hard circuit breakers the moment an AI goes off the rails.
 
 Stop treating your LLM as a chatbot. Start managing it like a volatile microkernel process.
 
