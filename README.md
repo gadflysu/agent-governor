@@ -1,12 +1,14 @@
 # Agent Governor
 
-> **A governor for coding agents** — orchestrating agents as fault-tolerant compute nodes through operational discipline, semantic routing, deterministic execution, physical validation, and recoverable workflows.
+> **A governance layer for coding agents** — applying operational discipline, semantic routing, deterministic execution, physical validation, and recoverable workflows to mature coding agents.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 Just as a mechanical governor physically cuts power when an engine over-revs, agent-governor triggers hard circuit breakers the moment an AI goes off the rails.
 
 Stop treating your LLM as a chatbot. Start managing it like a volatile microkernel process.
+
+Agent Governor does not reinvent the wheel with another agent framework or shell-based orchestration runtime. Claude Code and Codex already provide the tools and execution loop; this project supplies the governing policy through `AGENTS.md`. `install.sh` only deploys that file.
 
 ## Core Principles
 
