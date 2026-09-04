@@ -12,7 +12,7 @@ Agent Governor does not reinvent the wheel with another agent framework or shell
 
 ## Core Principles
 
-Each principle below emerged from a specific failure mode observed in autonomous agent loops.
+Every rule in `AGENTS.md` is a lesson learned from a real case in day-to-day software engineering—not an abstract prompt-engineering exercise. This is a living field manual: encode failures once, turn them into reusable guardrails, and retire rules when better agent capabilities make them redundant.
 
 **Metaphor is a behavioral prior, not rhetoric.** The metaphors embedded in a prompt activate corresponding cognitive biases in the LLM. "Role-Based" framing (Planner, Executor) triggers anthropomorphic role-play, causing the agent to *perform a character* rather than enforce a stage boundary. Replace it with **Pipeline Sandboxing** — treat orchestration as stateless stage transitions with strict I/O fences. The agent does not *play* a planner; it *is in* the PLAN phase, and the phase boundary is enforced by what it can read and write.
 
