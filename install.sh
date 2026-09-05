@@ -14,14 +14,15 @@ COLOR_RESET='\033[0m'
 # Configuration
 DOTFILES="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGENTS_MD="$DOTFILES/AGENTS.md"
-BACKUP_BASE="$HOME/.agent_governor_backup"
+TARGET_HOME="${AGENT_GOVERNOR_TARGET_HOME:-$HOME}"
+BACKUP_BASE="$TARGET_HOME/.agent_governor_backup"
 BACKUP_DIR="$BACKUP_BASE/$(date +%Y%m%d_%H%M%S)"
 
-# Platform definitions: [config_dir]=target_filename
-declare -A PLATFORMS=(
-	["$HOME/.claude"]="CLAUDE.md"
-	["$HOME/.codex"]="AGENTS.md"
-	["$HOME/.gemini"]="GEMINI.md"
+# Platform targets. Each entry keeps its directory and filename inseparable.
+PLATFORM_TARGETS=(
+	"$TARGET_HOME/.claude/CLAUDE.md"
+	"$TARGET_HOME/.codex/AGENTS.md"
+	"$TARGET_HOME/.gemini/GEMINI.md"
 )
 
 # Parse command line arguments
@@ -48,6 +49,10 @@ show_usage() {
 	  --hard                Use hard links instead of symlinks (default)
 	  -s, --symlink         Use symlinks instead of hard links
 	  -h, --help            Show this help message
+
+	Environment:
+	  AGENT_GOVERNOR_TARGET_HOME
+	                        Override the target home directory (default: \$HOME)
 
 	Supported platforms:
 	  Claude Code           ~/.claude/CLAUDE.md
@@ -110,7 +115,7 @@ check_source() {
 # Backup existing file
 backup_file() {
 	local dest="$1"
-	local rel_path="${dest#"$HOME"/}"
+	local rel_path="${dest#"$TARGET_HOME"/}"
 	local backup_path="$BACKUP_DIR/$rel_path"
 
 	if [ -e "$dest" ] || [ -L "$dest" ]; then
@@ -254,9 +259,9 @@ install_all() {
 	local installed=0
 	local skipped=0
 
-	for config_dir in "${!PLATFORMS[@]}"; do
-		local target_file="${PLATFORMS[$config_dir]}"
-		local dest="$config_dir/$target_file"
+	local dest
+	for dest in "${PLATFORM_TARGETS[@]}"; do
+		local config_dir="${dest%/*}"
 		local platform
 		platform=$(basename "$config_dir")
 
@@ -313,9 +318,9 @@ verify_all() {
 	local ok=0
 	local errors=0
 
-	for config_dir in "${!PLATFORMS[@]}"; do
-		local target_file="${PLATFORMS[$config_dir]}"
-		local dest="$config_dir/$target_file"
+	local dest
+	for dest in "${PLATFORM_TARGETS[@]}"; do
+		local config_dir="${dest%/*}"
 		local platform
 		platform=$(basename "$config_dir")
 
@@ -344,9 +349,9 @@ uninstall_all() {
 
 	local uninstalled=0
 
-	for config_dir in "${!PLATFORMS[@]}"; do
-		local target_file="${PLATFORMS[$config_dir]}"
-		local dest="$config_dir/$target_file"
+	local dest
+	for dest in "${PLATFORM_TARGETS[@]}"; do
+		local config_dir="${dest%/*}"
 		local platform
 		platform=$(basename "$config_dir")
 
@@ -366,12 +371,14 @@ uninstall_all() {
 
 	# Show backup info
 	if [ -d "$BACKUP_BASE" ]; then
-		local -a backups=()
-		mapfile -t backups < <(ls -dt "$BACKUP_BASE/"* 2>/dev/null)
-		if [ ${#backups[@]} -gt 0 ]; then
-			echo "Backups available in: $BACKUP_BASE"
-			echo "To restore, manually copy files from backup directories."
-		fi
+		local backup
+		for backup in "$BACKUP_BASE"/*; do
+			if [ -e "$backup" ] || [ -L "$backup" ]; then
+				echo "Backups available in: $BACKUP_BASE"
+				echo "To restore, manually copy files from backup directories."
+				break
+			fi
+		done
 	fi
 }
 
