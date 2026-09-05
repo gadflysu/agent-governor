@@ -37,15 +37,17 @@ Reference configuration: [`AGENTS.md`](AGENTS.md?plain=1). Extended design ratio
 Back up any existing config before overwriting.
 
 ```bash
-# Claude Code
-curl -fsSL https://raw.githubusercontent.com/gadflysu/agent-governor/master/AGENTS.md \
-  -o ~/.claude/CLAUDE.md
-# Codex
-curl -fsSL https://raw.githubusercontent.com/gadflysu/agent-governor/master/AGENTS.md \
-  -o ~/.codex/AGENTS.md
+git clone https://github.com/gadflysu/agent-governor.git
+cd agent-governor
 ```
 
-Or use `./install.sh` to deploy to Claude Code, Codex, and Gemini CLI automatically.
+Preview the automated installation:
+
+```bash
+./install.sh --dry-run
+```
+
+Then run `./install.sh`. The dependency-free script supports macOS's system Bash 3.2, processes only platforms whose configuration directories already exist, backs up replaced files under `~/.agent_governor_backup`, and creates hard links by default. Use `./install.sh --symlink` to create symbolic links instead.
 
 ## Project-level overrides
 
