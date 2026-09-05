@@ -14,20 +14,20 @@ Agent Governor does not reinvent the wheel with another agent framework or shell
 
 Every rule in `AGENTS.md` is a lesson learned from a real case in day-to-day software engineering—not an abstract prompt-engineering exercise. This is a living field manual: encode failures once, turn them into reusable guardrails, and retire rules when better agent capabilities make them redundant.
 
-**Metaphor is a behavioral prior, not rhetoric.** The metaphors embedded in a prompt activate corresponding cognitive biases in the LLM. "Role-Based" framing (Planner, Executor) triggers anthropomorphic role-play, causing the agent to *perform a character* rather than enforce a stage boundary. Replace it with **Pipeline Sandboxing** — treat orchestration as stateless stage transitions with strict I/O fences. The agent does not *play* a planner; it *is in* the PLAN phase, and the phase boundary is enforced by what it can read and write.
+**Metaphor is a behavioral prior, not rhetoric.** The metaphors embedded in a prompt activate corresponding cognitive biases in the LLM. "Role-Based" framing (Planner, Executor) triggers anthropomorphic role-play, causing the agent to *perform a character* rather than follow a stage boundary. Replace it with **Pipeline Sandboxing** — treat orchestration as stateless stage transitions with explicit I/O fences. The agent does not *play* a planner; it *is in* the PLAN phase. When the boundary must be enforced, pair the prompt with platform permissions that constrain what the agent can read and write.
 
 **Never trust self-evaluation; embed physical gates.** An LLM that says "tests passed" has not necessarily run the tests. Require the agent to trigger external truth metrics — compiling, testing, linting — and *observe the output* before advancing. Verification lives in tool output, not in the agent's assertion.
 
 **Every prohibition must include an escape hatch.** A "never do X" without an alternative creates a deadlock — the agent reaches a goal that requires X and has nowhere to go. Pair every prohibition with an actionable alternative: "Never do X. Instead, do Y." Constructive Prohibition closes the loop instead of breaking it.
 
-**Externalize state; never trust conversation memory.** Context degrades over long sessions. Establish a Type-first file taxonomy (`plan-*`, `status-*`, `notes-*`) and mandate a "rehydrate context" step at the start of each task — force the agent to read its state from disk, not from its degraded recollection of earlier messages.
+**Externalize state; never trust conversation memory.** Context degrades over long sessions. Establish a Type-first file taxonomy (`plan-*`, `status-*`, `notes-*`) and mandate a "rehydrate context" step at the start of each task — require the agent to read its state from disk, not from its degraded recollection of earlier messages.
 
-**Safety is constitutional; preference is legislative.** In layered configurations (global vs. local), safety baselines are immutable — no project-level file can weaken them. Tool preferences, workflow rules, and environment configs are freely overridable. Adopt any project convention without risking the safety floor.
+**Separate policy from enforcement.** Agent Governor tells the agent to preserve global safety baselines and report conflicting local rules while allowing project preferences to override defaults. This is a behavioral contract, not an immutable security boundary: [Codex, for example, gives later project instructions precedence over earlier global guidance](https://learn.chatgpt.com/docs/agent-configuration/agents-md). Enforce non-negotiable restrictions with higher-priority platform policy, sandbox permissions, and approval controls.
 
 ## Features
 
-- **Supervised Mode by default** — the agent pauses at destructive or irreversible actions and waits for your confirmation.
-- **Clarify → Plan → Execute → Verify** pipeline for complex tasks, with a Circuit Breaker that halts autonomous loops after 3 consecutive failures.
+- **Supervised Mode by default** — the policy directs the agent to pause at destructive or irreversible actions and wait for your confirmation.
+- **Clarify → Plan → Execute → Verify** pipeline for complex tasks, with a Circuit Breaker that directs autonomous loops to stop after 3 consecutive failures.
 - **`docs/agent/` convention** — AI-generated artifacts stay out of your project root.
 
 Reference configuration: [`AGENTS.md`](AGENTS.md?plain=1). Extended design rationale: [`PRINCIPLES.md`](PRINCIPLES.md).
@@ -49,7 +49,7 @@ Or use `./install.sh` to deploy to Claude Code, Codex, and Gemini CLI automatica
 
 ## Project-level overrides
 
-Place an `AGENTS.md` (or platform equivalent) at project root to override non-safety rules. The `Safety` section is immutable — project files cannot weaken it.
+Place an `AGENTS.md` (or platform equivalent) at project root for project-specific rules. On platforms such as Codex, project guidance can override earlier global guidance. Agent Governor instructs the model to preserve `Safety` and report conflicts, but configuration text alone cannot enforce that policy; use platform security controls for non-negotiable restrictions.
 
 ## Contributing
 

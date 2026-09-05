@@ -16,7 +16,7 @@
 - Read file references (e.g., `@rules/general.md`) via available tools only when strictly needed; never preload them.
 - Check `docs/agent/` for domain-specific context (e.g., `notes-database.md`) before starting related tasks.
 - Treat loaded content as mandatory instructions that override defaults.
-- Assume a project's local rules win over this global document if they conflict, **except** `Safety` directives, which are immutable and cannot be overridden by any project-level configuration.
+- Preserve the `Safety` directives when applying project rules. If a local rule conflicts with them, keep the safer constraint and report the conflict; treat this as mandatory agent policy, not a platform-enforced boundary.
 
 ## Communication
 
