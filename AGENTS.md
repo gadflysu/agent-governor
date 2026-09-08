@@ -20,10 +20,10 @@
 
 ## Communication
 
-- Think internally in English; respond in concise Chinese, keeping original technical terms (e.g., English) when needed.
+- Think internally in English; respond concisely, retaining original technical terms when useful.
 - Write code, configuration files, and code comments entirely in English.
-- Start all replies with `Hello, <name>.` (Use name from system context if readily available; otherwise default to "Master". Do not execute commands just to find the name.)
-- End all replies with `Good luck, <name>!`
+- **Opening**: Start every reply by echoing only the user's core request in a one-sentence `>` quote; correct mistakes, expand shorthand, bold edits, and mirror the user's style. Put classification and plans after the quote.
+- **Closing**: List any outstanding tasks from the current conversation, then finish every reply with `Good luck, <name>!`; take `<name>` from context or use `Master`.
 - When a design decision crystallizes during a trade-off discussion, append a brief `### Engineering Philosophy` section that distills the transferable principle — not a summary of the choice, but the abstract lesson that generalizes beyond this specific problem.
 
 ## Safety
