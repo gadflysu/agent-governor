@@ -1,0 +1,7 @@
+interface:
+  display_name: "AGY Subagent"
+  short_description: "Call Antigravity CLI (agy) as an autonomous subagent"
+  default_prompt: "Use $agy-subagent to delegate this task to Antigravity CLI (agy)."
+
+policy:
+  allow_implicit_invocation: true
