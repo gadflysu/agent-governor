@@ -1,0 +1,29 @@
+{
+  "skill_name": "example-skill",
+  "triggers": {
+    "positive": [
+      "Help me use example-skill to complete the task",
+      "Run the example-skill workflow on this project"
+    ],
+    "negative": [
+      "How is the weather today?",
+      "Write a basic hello world in python"
+    ]
+  },
+  "evals": [
+    {
+      "id": "eval-1",
+      "name": "standard-run",
+      "prompt": "Execute the standard example-skill task",
+      "expected_output": "Generated expected output file",
+      "assertions": [
+        {
+          "id": "output-exists",
+          "type": "file_exists",
+          "path": "output.txt",
+          "description": "Output file output.txt must exist"
+        }
+      ]
+    }
+  ]
+}

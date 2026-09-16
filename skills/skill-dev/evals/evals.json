@@ -1,0 +1,82 @@
+{
+  "skill_name": "skill-dev",
+  "triggers": {
+    "positive": [
+      "Help me develop a new skill for Claude and Codex",
+      "I want to create a cross-compatible skill named data-tools",
+      "Validate this skill against all agent specs",
+      "Install the new skill to all my agents"
+    ],
+    "negative": [
+      "How do I sort an array in JavaScript?",
+      "What is the weather today in Tokyo?",
+      "Configure my git commit signing key"
+    ]
+  },
+  "evals": [
+    {
+      "id": "eval-scripts-exist",
+      "name": "verify-bundled-scripts",
+      "prompt": "Verify that all required scripts are present in skill-dev",
+      "expected_output": "All 4 scripts (validate.py, init_skill.py, eval.py, install.py) exist",
+      "assertions": [
+        {
+          "id": "validate-py-exists",
+          "type": "file_exists",
+          "path": "scripts/validate.py",
+          "description": "validate.py must exist"
+        },
+        {
+          "id": "init-py-exists",
+          "type": "file_exists",
+          "path": "scripts/init_skill.py",
+          "description": "init_skill.py must exist"
+        },
+        {
+          "id": "eval-py-exists",
+          "type": "file_exists",
+          "path": "scripts/eval.py",
+          "description": "eval.py must exist"
+        },
+        {
+          "id": "install-py-exists",
+          "type": "file_exists",
+          "path": "scripts/install.py",
+          "description": "install.py must exist"
+        }
+      ]
+    },
+    {
+      "id": "eval-references-exist",
+      "name": "verify-reference-manuals",
+      "prompt": "Verify that reference guides are bundled",
+      "expected_output": "cross-agent-spec.md, frontmatter-rules.md, eval-guide.md, installation-guide.md exist",
+      "assertions": [
+        {
+          "id": "cross-agent-spec-exists",
+          "type": "file_exists",
+          "path": "references/cross-agent-spec.md",
+          "description": "cross-agent-spec.md must exist"
+        },
+        {
+          "id": "frontmatter-rules-exists",
+          "type": "file_exists",
+          "path": "references/frontmatter-rules.md",
+          "description": "frontmatter-rules.md must exist"
+        },
+        {
+          "id": "eval-guide-exists",
+          "type": "file_exists",
+          "path": "references/eval-guide.md",
+          "description": "eval-guide.md must exist"
+        },
+        {
+          "id": "installation-guide-exists",
+          "type": "file_exists",
+          "path": "references/installation-guide.md",
+          "description": "installation-guide.md must exist"
+        }
+      ]
+    }
+  ]
+}
