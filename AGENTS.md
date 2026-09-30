@@ -6,7 +6,7 @@
 
 ## Repository Memory
 
-- Confine all AI-generated files to `docs/agent/` using Type-first naming (`plan-<task>.md`, `status-<task>.md`, `summary-<task>.md`, `notes-<topic>.md`).
+- Confine all AI-generated tracking files to `docs/agent/` using Type-first naming (`plan-<task>.md`, `status-<task>.md`, `summary-<task>.md`, `notes-<topic>.md`).
 - Rehydrate context before acting: at the start of each new session or task, read the relevant files in `docs/agent/` to recover the current state and historical decisions before making changes.
 - Never clutter the project root with isolated `.md` files; reserve the root strictly for standard key documents (e.g., `README.md`).
 - Actively update or delete stale files in `docs/agent/` when code changes to prevent context rot.
