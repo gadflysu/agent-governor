@@ -65,10 +65,27 @@ fast_mode="${_fields[24]}"  session_name="${_fields[25]}"
 used_pct=${used_pct_raw:+$(printf '%.0f' "$used_pct_raw" 2>/dev/null || echo "$used_pct_raw")}
 terminal_width=${terminal_width:-${COLUMNS:-80}}
 
-# Load optional config (~/.claude/statusline.conf), e.g. MONTHLY_BUDGET=500
+# Load optional config: 1) alongside script, 2) ~/.agents/statusline/, 3) ~/.claude/
 MONTHLY_BUDGET=200
-_conf="$HOME/.claude/statusline.conf"
-[ -f "$_conf" ] && source "$_conf"
+STACK_WITH_DEFAULT=false
+_script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_conf=""
+if [ -f "$_script_dir/statusline.conf" ]; then
+    _conf="$_script_dir/statusline.conf"
+elif [ -f "$HOME/.agents/statusline/statusline.conf" ]; then
+    _conf="$HOME/.agents/statusline/statusline.conf"
+elif [ -f "$HOME/.claude/statusline.conf" ]; then
+    _conf="$HOME/.claude/statusline.conf"
+fi
+[ -n "$_conf" ] && [ -f "$_conf" ] && source "$_conf"
+
+# CLI argument overrides (e.g. bash statusline.sh --stack-with-default)
+for arg in "$@"; do
+    case "$arg" in
+        --stack-with-default|--stacked) STACK_WITH_DEFAULT=true ;;
+        --no-stack-with-default)        STACK_WITH_DEFAULT=false ;;
+    esac
+done
 
 # Build output
 output=""
@@ -350,6 +367,8 @@ add_changes() {
 }
 
 add_model() {
+    # If stacking with default statusline (e.g. agy native bar already shows model), skip model segment
+    [ "$STACK_WITH_DEFAULT" = "true" ] && return
     local label=""
     if [ -n "$model_name" ]; then
         label=$(strip_prefixes "$model_name")
