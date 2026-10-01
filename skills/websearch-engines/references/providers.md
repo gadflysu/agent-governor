@@ -1,0 +1,118 @@
+# Providers Reference
+
+Four supported providers. IDs match OpenCode V2 `websearch.provider` values.
+
+| Provider | ID | Credential source |
+| --- | --- | --- |
+| Exa | `exa` | `EXA_API_KEY` env or host `exa` integration |
+| Firecrawl | `firecrawl` | key optional: `FIRECRAWL_API_KEY` env or host `firecrawl` integration; `/v1/search` verified reachable without a key |
+| Parallel | `parallel` | `PARALLEL_API_KEY` env or host `parallel` integration |
+| Tavily | `tavily` | `TAVILY_API_KEY` env or host `tavily` integration |
+
+## Common parameters
+
+- `query` (required string, min length 2)
+- `numResults` (default 8; caps: exa 100, firecrawl 20, parallel 20 via
+  `advanced_settings.max_results`, tavily 20)
+- `type`: skill-level `auto | fast | deep`, mapped per engine below
+- Timeout: 25s per attempt
+
+Skill `type` mapping (cost-aware defaults):
+
+| `type` | exa `type` | firecrawl | parallel `mode` | tavily `search_depth` |
+| --- | --- | --- | --- | --- |
+| `auto` | `auto` | defaults | `advanced` (default) | `basic` (1 credit) |
+| `fast` | `fast` | defaults | `basic` (~700ms) or `turbo` | `fast` (1 credit, BETA) |
+| `deep` | `deep` | `+scrape_options` (extra cost) | `advanced` | `advanced` (2 credits) |
+
+## Provider notes
+
+### exa
+REST `/search` with `query`, `numResults` (max 100), `type` (`instant`,
+`fast`, `auto`, `deep-lite`, `deep`, `deep-reasoning`), and a `contents`
+object (`text`, `highlights`, `summary`, `subpages`) for page content.
+Useful extras: `category` (`company`, `publication`, `news`, `people`),
+`includeDomains`/`excludeDomains` (hostnames, paths, `*.example.com`),
+`startPublishedDate`/`endPublishedDate`, `moderation`. Hosted MCP
+equivalent: `web_search_exa`. Returns title, URL, and scored content
+snippets. Freshness: the `livecrawl` string (`fallback`/`preferred`/...)
+is deprecated upstream — send `maxAgeHours` instead (`0` always livecrawl,
+`-1` cache only, omit for fallback default; `1` approximates the old
+`preferred`). `context` and `startCrawlDate`/`endCrawlDate` are deprecated
+and ignored; do not send them.
+
+### firecrawl
+REST `POST /v2/search` with `query` and `limit` (= numResults, max 20).
+Optional `sources` (`web` default, plus `news`, `images`; limit applies per
+source), `categories` (`github`, `research`, `pdf`, `developer` developer
+index of issues/PRs/READMEs/docs; `developer` cannot be combined), `tbs`
+time filter, `location`/`country`, and `scrape_options` for full page
+content inline. Results arrive grouped as `data.web[]` with `title`, `url`,
+`description`. Prefer the description excerpt as the attributed summary
+source; trim to one or two sentences. Key is optional: unauthenticated
+`/v2/search` (like `/v1/search` before it) returned HTTP 200 `success:true`
+on a no-key inline probe, so treat firecrawl as credentialed only when a key
+is configured and as anonymous otherwise; anonymous use may hit tighter
+rate limits, which follows the standard 429 cooldown path. A key raises
+quota and belongs in the `Authorization: Bearer` header, never in logs.
+Upstream opencode wires the same keyless posture through its keyless MCP
+server `https://mcp.firecrawl.dev/v2/mcp` (`firecrawl_search` tool), i.e.
+keyless by default, key only for limits. Cost reference: about 2 credits per
+10 results; scraping adds per-page costs.
+
+### parallel
+GA `/v1/search` (the old `/v1beta/search` is legacy): `search_queries` is
+required — send 2-3 concise keyword queries of 3-6 words each (max 5, longer
+ones are dropped with a warning), plus `objective` with the research goal.
+`mode`: `turbo` (fastest/cheapest), `basic` (low latency, recommended for
+agents), `advanced` (default, highest quality). `numResults` maps to
+`advanced_settings.max_results` (default 10, capped at 20). Attach
+`session_id` to group calls of one task and `client_model` (active model ID,
+first 100 chars) for model-specific optimization. `max_chars_total` caps
+excerpt volume for context budgeting. Hosted MCP equivalent: `web_search`
+(which wraps these fields; the old `model_name` arg maps to
+`client_model`). Returns answer segments with source URLs.
+
+### tavily
+REST `/search` with `query`, `max_results` (= numResults, max 20).
+`search_depth`: `basic` (1 credit), `fast` (1 credit, BETA),
+`ultra-fast` (1 credit, BETA, one NLP summary per URL), `advanced`
+(2 credits). `chunks_per_source` (1-3, default 3) now applies to
+`basic`/`fast`/`advanced`: `content` holds reranked chunks joined by
+`[...]` — when normalizing, either keep the joined string or split on
+`[...]` into distinct spans. `auto_parameters: true` lets Tavily tune
+params from query intent (may silently pick `advanced`; pin `search_depth`
+to control cost). Also: `topic` (`general`/`news`/`finance`),
+`time_range` (`day`/`week`/`month`/`year`), `start_date`/`end_date`,
+`include_answer=false` (keep false; answers bloat context). Returns
+`results[]` with `title`, `url`, `content`, `published_date`. Map
+`published_date` via `Date.parse`. Auth is mandatory: `Authorization:
+Bearer` key, no anonymous path (verified 401 without key).
+
+## Normalized result contract
+
+Every provider output must converge to:
+
+```ts
+type Result = {
+  url: string;        // required, non-empty
+  title?: string;      // first non-empty title per URL
+  content?: string;    // attributed summary, 1-2 sentences
+  time: {
+    published?: number; // unix ms via Date.parse, else omit
+  };
+};
+```
+
+Rules:
+
+- Deduplicate by exact URL string, preserve discovery order.
+- Join distinct spans per URL with a single space.
+- No verbatim page dumps; no credentials in `content`.
+- Zero grounded sources yields an empty list; report it plainly.
+
+## websearch vs webfetch
+
+- `websearch`: discovery across many pages (this skill).
+- `webfetch`: retrieval of one known URL. Use it only to expand a URL
+  already returned by search, never as a substitute for search.
