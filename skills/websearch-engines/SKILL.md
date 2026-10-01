@@ -8,7 +8,7 @@ description: >
   model cutoff.
 license: MIT
 metadata:
-  version: "0.5.0"
+  version: "0.5.1"
   author: "sd"
   compatibility: "codex, claude-code, agy, opencode"
 ---
@@ -16,11 +16,13 @@ metadata:
 # Websearch Engines
 
 No-runtime backup skill. It runs only when the host has no builtin
-websearch tool or when builtin search calls fail or error. The whole backup
-loop — engine selection, credential checks, attempts, retry, cooldown
-failover, normalization — runs inside one subagent. The parent only sends a
-compact brief and renders the returned hits. No scripts, no key storage, no
-raw payloads in the parent context.
+websearch tool or when builtin search calls fail or error — that routing
+decision belongs to the caller, before this skill is invoked. Inside the
+skill there is no builtin attempt: the builtin is taken as already absent
+or failed. The whole backup loop — engine selection, credential checks,
+attempts, retry, cooldown failover, normalization — runs inside one
+subagent. The parent only sends a compact brief and renders the returned
+hits. No scripts, no key storage, no raw payloads in the parent context.
 
 Read `references/providers.md` for endpoints and result schema, then
 `references/failover-policy.md` for the loop the subagent owns.
@@ -39,9 +41,9 @@ Read `references/providers.md` for endpoints and result schema, then
    `[Title](https://example.com)` markdown links from the normalized results.
 5. **Use current year.** When the query concerns recent events, append the
    current year instead of a past year.
-6. **Backup position.** Prefer the host builtin websearch tool when it exists
-   and succeeds. This skill activates only on absent or failing builtin;
-   never bypass a healthy builtin.
+6. **Backup position.** The caller tries the host builtin websearch tool
+   first and invokes this skill only on absent or failing builtin. Inside
+   the skill, never attempt the builtin — it is taken as already failed.
 
 ## Delegate everything (default path)
 
@@ -49,16 +51,17 @@ Send one subagent this brief and nothing else:
 
 ```text
 task: websearch [query] | provider: [pinned id or auto] |
-numResults: [n] type: [auto] | cooldowns: [known ones, or none]
+numResults: [n] type: [auto] | cooldowns: [known ones, or none] |
+builtin: [absent | failed with error code]
 policy: references/failover-policy.md loop; redact all credentials
 ```
 
-The subagent owns the full loop: one attempt on the host builtin tool
-first, then on absent or failing builtin — credential check, engine
-selection (pinned, else uniform random over credentialed engines,
-session-sticky until cooldown), attempts with 25s timeout, retry matrix,
-cooldown map, failover across all four engines, dedup and normalization.
-It returns only:
+The subagent owns the full loop: credential check, engine selection
+(pinned, else uniform random over credentialed engines, session-sticky
+until cooldown), attempts with 25s timeout, retry matrix, cooldown map,
+failover across all four engines, dedup and normalization. The `builtin`
+line records the caller-side precondition; the subagent never re-tries the
+builtin itself. It returns only:
 
 1. Selection rationale, e.g. `pick: random exa (2 of 4)`.
 2. Attempt-log lines, e.g.
@@ -83,10 +86,10 @@ inline, still truncating raw output before reasoning over it:
 1. **Select:** pinned `websearch.provider` wins; else uniform random over
    credentialed engines; sticky until cooldown. See
    [failover-policy.md](references/failover-policy.md).
-2. **Execute:** host `websearch` tool when available and healthy
-   (`query, numResults=8, type=auto`); on absent or failing builtin, call
-   provider REST directly per
-   [providers.md](references/providers.md), 25s timeout. `webfetch` only
+2. **Execute:** provider REST directly per
+   [providers.md](references/providers.md), 25s timeout — the builtin is
+   already established absent or failed before invocation, so there is
+   nothing to try first. `webfetch` only
    expands a URL already found by search.
 3. **Retry:** 429 → cooldown (`Retry-After` else 60s) and fail over; timeout
    or 5xx → one same-provider retry then fail over; 4xx non-429 or auth

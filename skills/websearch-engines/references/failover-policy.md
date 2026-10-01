@@ -43,14 +43,14 @@ search: [query] via [provider] -> ok [n] | 429 cooldown 60s | error [code]
 
 The subagent owns selection, attempts, cooldown state, and failover end to
 end within its run. The parent brief carries at most the query, `auto` or a
-pinned provider, `numResults`, `type`, and optionally known cooldowns; the
-subagent builds and keeps its own cooldown map regardless.
+pinned provider, `numResults`, `type`, known cooldowns, and the `builtin:
+[absent | failed]` precondition; the subagent builds and keeps its own
+cooldown map regardless.
 
-Subagent loop:
+Subagent loop (the builtin is already established absent or failed by the
+caller before invocation — never attempt it here):
 
-1. Try the host builtin websearch tool once; enter the engine loop below
-   only when the builtin is absent or errors.
-2. Resolve credentials per engine from env or host integration at call time.
+1. Resolve credentials per engine from env or host integration at call time.
 2. Select: pinned provider wins; else uniform random over credentialed
    engines; stay sticky until that engine cools down.
 3. Attempt with 25s timeout; apply the retry matrix; record cooldowns.
