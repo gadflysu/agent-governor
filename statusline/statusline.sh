@@ -65,19 +65,12 @@ fast_mode="${_fields[24]}"  session_name="${_fields[25]}"
 used_pct=${used_pct_raw:+$(printf '%.0f' "$used_pct_raw" 2>/dev/null || echo "$used_pct_raw")}
 terminal_width=${terminal_width:-${COLUMNS:-80}}
 
-# Load optional config: 1) alongside script, 2) ~/.agents/statusline/, 3) ~/.claude/
+# Load optional config strictly alongside script
 MONTHLY_BUDGET=200
 STACK_WITH_DEFAULT=false
 _script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-_conf=""
-if [ -f "$_script_dir/statusline.conf" ]; then
-    _conf="$_script_dir/statusline.conf"
-elif [ -f "$HOME/.agents/statusline/statusline.conf" ]; then
-    _conf="$HOME/.agents/statusline/statusline.conf"
-elif [ -f "$HOME/.claude/statusline.conf" ]; then
-    _conf="$HOME/.claude/statusline.conf"
-fi
-[ -n "$_conf" ] && [ -f "$_conf" ] && source "$_conf"
+_conf="$_script_dir/statusline.conf"
+[ -f "$_conf" ] && source "$_conf"
 
 # CLI argument overrides (e.g. bash statusline.sh --stack-with-default)
 for arg in "$@"; do
