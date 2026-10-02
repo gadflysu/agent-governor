@@ -9,6 +9,7 @@
  *     --query "bun latest release 2026" --provider auto --numResults 8 \
  *     --type auto --session ./session.json
  *
+ * Requires Node.js >= 22 (--experimental-strip-types).
  * Output (stdout, JSON only):
  *   { pick, attempts: string[], hits: Result[], sources: string[], cooldowns: Record<string,string> }
  */
@@ -69,12 +70,24 @@ function parseArgs(argv: string[]): Record<string, string> {
   return out;
 }
 
-function hasCredential(p: ProviderId, env: Env): boolean {
-  if (p === "firecrawl") return true; // anonymous allowed, tighter limits
-  if (p === "exa") return Boolean(env["EXA_API_KEY"]);
-  if (p === "parallel") return Boolean(env["PARALLEL_API_KEY"]);
-  if (p === "tavily") return Boolean(env["TAVILY_API_KEY"]);
-  return false;
+function envKey(p: ProviderId, env: Env): string | undefined {
+  if (p === "exa") return env["EXA_API_KEY"];
+  if (p === "parallel") return env["PARALLEL_API_KEY"];
+  if (p === "firecrawl") return env["FIRECRAWL_API_KEY"];
+  if (p === "tavily") return env["TAVILY_API_KEY"];
+  return undefined;
+}
+
+// Every engine has a verified anonymous transport (probed live 2026-10-01):
+// exa + parallel via keyless hosted MCP, firecrawl via anonymous REST,
+// tavily via REST + X-Tavily-Access-Mode: keyless header.
+const MCP_ENDPOINTS: Record<string, string> = {
+  exa: "https://mcp.exa.ai/mcp",
+  parallel: "https://search.parallel.ai/mcp",
+};
+
+function useAnonymous(p: ProviderId, env: Env): boolean {
+  return !envKey(p, env);
 }
 
 function readSession(path: string | undefined): SessionState {
@@ -118,10 +131,10 @@ function isCooling(p: ProviderId, s: SessionState, now: number): boolean {
   return t > now;
 }
 
-function earliestRetry(s: SessionState): string | null {
+function earliestRetry(s: SessionState, now: number): string | null {
   const times = Object.values(s.cooldowns)
     .map((v) => Date.parse(v))
-    .filter((t) => !Number.isNaN(t));
+    .filter((t) => !Number.isNaN(t) && t > now);
   if (times.length === 0) return null;
   return new Date(Math.min(...times)).toISOString();
 }
@@ -129,11 +142,13 @@ function earliestRetry(s: SessionState): string | null {
 function pickProvider(
   requested: string,
   s: SessionState,
-  env: Env,
+  _env: Env,
   now: number
 ): { first: ProviderId | null; rationale: string } {
-  const cred = PROVIDER_ORDER.filter((p) => hasCredential(p, env));
-  const avail = cred.filter((p) => !isCooling(p, s, now));
+  // All four engines are always usable: keyed REST when a key is configured,
+  // verified anonymous transports otherwise. Only cooldowns take providers
+  // out of the pool.
+  const avail = PROVIDER_ORDER.filter((p) => !isCooling(p, s, now));
   if (
     (requested === "exa" ||
       requested === "firecrawl" ||
@@ -146,14 +161,14 @@ function pickProvider(
   if (requested !== "auto" && requested !== "" && requested !== undefined) {
     return {
       first: null,
-      rationale: `pick: pinned ${requested} unavailable (no credential or cooling)`,
+      rationale: `pick: pinned ${requested} unavailable (cooling)`,
     };
   }
   if (s.sticky !== null && avail.includes(s.sticky)) {
     return { first: s.sticky, rationale: `pick: sticky ${s.sticky}` };
   }
   if (avail.length === 0) {
-    return { first: null, rationale: `pick: none available (${cred.length} credentialed, all cooling)` };
+    return { first: null, rationale: `pick: none available (all cooling)` };
   }
   const idx = Math.floor(Math.random() * avail.length);
   return { first: avail[idx], rationale: `pick: random ${avail[idx]} (${idx + 1} of ${avail.length})` };
@@ -182,24 +197,111 @@ function tavilyDepth(t: SearchType): string {
 
 function keywordQueries(query: string): string[] {
   const words = query.split(/\s+/).filter(Boolean).slice(0, 12);
-  if (words.length <= 6) return [query, query, query].slice(0, 2);
+  if (words.length <= 6) return [query];
   const mid = Math.ceil(words.length / 2);
-  return [
-    words.slice(0, 6).join(" "),
-    words.slice(mid, mid + 6).join(" ") || query,
-  ];
+  const second = words.slice(mid, mid + 6).join(" ");
+  return second && second !== query ? [query, second] : [query];
 }
 
-function buildRequest(
+type CallKind = "rest" | "mcp";
+
+interface BuiltCall {
+  url: string;
+  init: RequestInit;
+  kind: CallKind;
+  anon: boolean;
+}
+
+function mcpBody(tool: string, args: Record<string, unknown>): string {
+  return JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: tool, arguments: args },
+  });
+}
+
+const MCP_ACCEPT = "application/json, text/event-stream";
+
+function buildCall(
   p: ProviderId,
   query: string,
   numResults: number,
   type: SearchType,
   env: Env
-): { url: string; init: RequestInit } {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+): BuiltCall {
+  const key = envKey(p, env);
+  const n = Math.min(Math.max(numResults, 1), 100);
+  if (!key) {
+    // Anonymous transports, all verified live 2026-10-01.
+    if (p === "exa") {
+      return {
+        url: MCP_ENDPOINTS["exa"],
+        init: {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: MCP_ACCEPT },
+          body: mcpBody("web_search_exa", { query, numResults: Math.min(n, 100) }),
+        },
+        kind: "mcp",
+        anon: true,
+      };
+    }
+    if (p === "parallel") {
+      return {
+        url: MCP_ENDPOINTS["parallel"],
+        init: {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: MCP_ACCEPT,
+            "User-Agent": "websearch-codemode/1",
+          },
+          body: mcpBody("web_search", {
+            objective: query.slice(0, 500),
+            search_queries: keywordQueries(query).slice(0, 3),
+          }),
+        },
+        kind: "mcp",
+        anon: true,
+      };
+    }
+    if (p === "tavily") {
+      return {
+        url: ENDPOINTS[p],
+        init: {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Tavily-Access-Mode": "keyless",
+          },
+          body: JSON.stringify({
+            query,
+            max_results: Math.min(n, 20),
+            search_depth: tavilyDepth(type),
+            include_answer: false,
+          }),
+        },
+        kind: "rest",
+        anon: true,
+      };
+    }
+    // firecrawl: anonymous REST, no header needed.
+    return {
+      url: ENDPOINTS[p],
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, limit: Math.min(n, 20) }),
+      },
+      kind: "rest",
+      anon: true,
+    };
+  }
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${key}`,
+  };
   if (p === "exa") {
-    headers["Authorization"] = `Bearer ${env["EXA_API_KEY"] ?? ""}`;
     return {
       url: ENDPOINTS[p],
       init: {
@@ -209,22 +311,27 @@ function buildRequest(
           query,
           numResults: Math.min(Math.max(numResults, 1), 100),
           type: exaType(type),
+          contents: { text: true },
         }),
       },
+      kind: "rest",
+      anon: false,
     };
   }
   if (p === "firecrawl") {
-    const key = env["FIRECRAWL_API_KEY"];
-    if (key) headers["Authorization"] = `Bearer ${key}`;
     const body: Record<string, unknown> = {
       query,
       limit: Math.min(Math.max(numResults, 1), 20),
     };
     if (type === "deep") body["scrape_options"] = { formats: ["markdown"] };
-    return { url: ENDPOINTS[p], init: { method: "POST", headers, body: JSON.stringify(body) } };
+    return {
+      url: ENDPOINTS[p],
+      init: { method: "POST", headers, body: JSON.stringify(body) },
+      kind: "rest",
+      anon: false,
+    };
   }
   if (p === "parallel") {
-    headers["Authorization"] = `Bearer ${env["PARALLEL_API_KEY"] ?? ""}`;
     return {
       url: ENDPOINTS[p],
       init: {
@@ -237,9 +344,10 @@ function buildRequest(
           advanced_settings: { max_results: Math.min(Math.max(numResults, 1), 20) },
         }),
       },
+      kind: "rest",
+      anon: false,
     };
   }
-  headers["Authorization"] = `Bearer ${env["TAVILY_API_KEY"] ?? ""}`;
   return {
     url: ENDPOINTS[p],
     init: {
@@ -249,10 +357,86 @@ function buildRequest(
         query,
         max_results: Math.min(Math.max(numResults, 1), 20),
         search_depth: tavilyDepth(type),
+        chunks_per_source: 3,
         include_answer: false,
       }),
     },
+    kind: "rest",
+    anon: false,
   };
+}
+
+// Monthly shared keyless budgets can exhaust; treat as a long cooldown, not
+// a terminal error. 24h matches the "monthly cap, retry tomorrow" shape.
+const TAVILY_CAP_COOLDOWN_S = 24 * 3600;
+
+function isCapExhausted(payload: unknown): boolean {
+  if (typeof payload !== "object" || payload === null) return false;
+  const code = (payload as Record<string, unknown>)["code"];
+  const message = (payload as Record<string, unknown>)["message"];
+  const hay = `${typeof code === "string" ? code : ""} ${typeof message === "string" ? message : ""}`;
+  return /cap_reached|cap-exhausted|monthly_cap/i.test(hay);
+}
+
+// Unwrap an MCP JSON-RPC response body (direct JSON or SSE `data:` frames)
+// into the `result` object.
+function parseMcpResult(bodyText: string): Record<string, unknown> | undefined {
+  const tryResult = (s: string): Record<string, unknown> | undefined => {
+    try {
+      const d = JSON.parse(s) as { result?: unknown };
+      return typeof d.result === "object" && d.result !== null
+        ? (d.result as Record<string, unknown>)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const trimmed = bodyText.trim();
+  if (trimmed.startsWith("{")) {
+    const direct = tryResult(trimmed);
+    if (direct) return direct;
+  }
+  for (const line of trimmed.split("\n")) {
+    if (!line.startsWith("data: ")) continue;
+    const r = tryResult(line.slice(6).trim());
+    if (r) return r;
+  }
+  return undefined;
+}
+
+function firstTextContent(result: Record<string, unknown> | undefined): string | undefined {
+  const content = result?.["content"];
+  if (!Array.isArray(content)) return undefined;
+  for (const item of content) {
+    if (
+      typeof item === "object" &&
+      item !== null &&
+      typeof (item as Record<string, unknown>)["text"] === "string"
+    ) {
+      return (item as Record<string, string>)["text"];
+    }
+  }
+  return undefined;
+}
+
+// Parse Exa MCP text blocks: `Title:/URL:/Published:` + `Highlights:`/`Text:`
+// sections separated by blank `---` lines (mirrors upstream parseResults).
+function parseExaBlocks(text: string, numResults: number): Result[] {
+  const out: Result[] = [];
+  for (const block of text.split(/\n\n---\n\n/)) {
+    const url = block.match(/^URL:\s*(.+)$/m)?.[1]?.trim() ?? "";
+    if (!url) continue;
+    const title = block.match(/^Title:\s*(.+)$/m)?.[1]?.trim();
+    const publishedText = block.match(/^Published:\s*(.+)$/m)?.[1]?.trim();
+    const body = block.match(/^(?:Highlights|Text):\s*\n?([\s\S]*)$/m)?.[1]?.trim() ?? "";
+    out.push({
+      url,
+      ...(title && title !== "N/A" ? { title } : {}),
+      ...(body ? { content: trimSentences(body) } : {}),
+      time: { published: toPublished(publishedText && publishedText !== "N/A" ? publishedText : undefined) },
+    });
+  }
+  return out.slice(0, numResults);
 }
 
 function trimSentences(s: string, max = 2): string {
@@ -310,8 +494,11 @@ function normalize(p: ProviderId, payload: unknown, numResults: number): Result[
         out.push({
           url,
           title: typeof r["title"] === "string" ? (r["title"] as string) : undefined,
-          content:
-            typeof r["excerpt"] === "string"
+          content: Array.isArray(r["excerpts"])
+            ? trimSentences(
+                (r["excerpts"] as unknown[]).filter((e) => typeof e === "string").join(" ")
+              )
+            : typeof r["excerpt"] === "string"
               ? trimSentences(r["excerpt"] as string)
               : typeof r["content"] === "string"
                 ? trimSentences(r["content"] as string)
@@ -325,11 +512,16 @@ function normalize(p: ProviderId, payload: unknown, numResults: number): Result[
         const url = typeof r["url"] === "string" ? (r["url"] as string) : "";
         if (!url) continue;
         const rawContent = typeof r["content"] === "string" ? (r["content"] as string) : "";
-        const firstChunk = rawContent.split("[...]")[0].trim() || rawContent;
+        const spans = rawContent
+          .split("[...]")
+          .map((s) => s.trim())
+          .filter((s) => s.length > 0)
+          .map((s) => trimSentences(s));
+        const joined = spans.join(" ");
         out.push({
           url,
           title: typeof r["title"] === "string" ? (r["title"] as string) : undefined,
-          content: firstChunk ? trimSentences(firstChunk) : undefined,
+          content: joined ? joined.slice(0, 1200) : undefined,
           time: { published: toPublished(r["published_date"]) },
         });
       }
@@ -368,13 +560,13 @@ async function fetchWithTimeout(
   }
 }
 
-function cooldownSeconds(res: Response): number {
+function cooldownSeconds(res: Response, now: number): number {
   const raw = res.headers.get("retry-after");
   if (raw) {
     const n = Number(raw);
     if (Number.isFinite(n) && n >= 0 && n <= 3600) return Math.ceil(n);
     const d = Date.parse(raw);
-    if (!Number.isNaN(d)) return Math.max(1, Math.ceil((d - Date.now()) / 1000));
+    if (!Number.isNaN(d)) return Math.max(1, Math.ceil((d - now) / 1000));
   }
   return DEFAULT_COOLDOWN_S;
 }
@@ -398,7 +590,8 @@ export async function runSearch(
   const query = (opts.query ?? "").trim();
   if (query.length < 2) throw new Error("query must be at least 2 chars");
   const provider = opts.provider ?? "auto";
-  const numResults = Math.min(Math.max(opts.numResults ?? 8, 1), 20);
+  const requested = Number(opts.numResults ?? 8);
+  const numResults = Math.min(Math.max(Number.isFinite(requested) ? requested : 8, 1), 20);
   const type: SearchType = opts.type === "fast" || opts.type === "deep" ? opts.type : "auto";
   const env = deps?.env ?? process.env;
   const now = deps?.now ?? Date.now();
@@ -410,35 +603,32 @@ export async function runSearch(
   attempts.push(`select: ${rationale}`);
 
   if (first === null) {
-    const earliest = earliestRetry(session);
+    const earliest = earliestRetry(session, now);
     if (earliest) attempts.push(`all cooling until ${earliest}`);
     writeSession(opts.sessionPath, session);
     return { pick: rationale, attempts, hits: [], sources: [], cooldowns: session.cooldowns };
   }
 
   for (const p of orderFrom(first)) {
-    if (isCooling(p, session, Date.now())) {
+    if (isCooling(p, session, now)) {
       attempts.push(`search: [${query}] via ${p} -> skipped cooling`);
       continue;
     }
-    if (!hasCredential(p, env) && p !== "firecrawl") {
-      attempts.push(`search: [${query}] via ${p} -> skipped no env credential (caller may try host integration)`);
-      continue;
-    }
+    const call = buildCall(p, query, numResults, type, env);
+    const via = call.anon ? `${p} anon-${call.kind}` : p;
     let retried = false;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const { url, init } = buildRequest(p, query, numResults, type, env);
-        const res = await fetchWithTimeout(url, init, fetchFn);
+        const res = await fetchWithTimeout(call.url, call.init, fetchFn);
         if (res.status === 429) {
-          const secs = cooldownSeconds(res);
-          const until = new Date(Date.now() + secs * 1000).toISOString();
+          const secs = cooldownSeconds(res, now);
+          const until = new Date(now + secs * 1000).toISOString();
           session.cooldowns[p] = until;
-          attempts.push(`search: [${query}] via ${p} -> 429 cooldown ${secs}s`);
+          attempts.push(`search: [${query}] via ${via} -> 429 cooldown ${secs}s`);
           break; // fail over, no same-provider retry on 429
         }
         if (res.status >= 500) {
-          attempts.push(`search: [${query}] via ${p} -> error ${res.status} attempt ${attempt}`);
+          attempts.push(`search: [${query}] via ${via} -> error ${res.status} attempt ${attempt}`);
           if (!retried) {
             retried = true;
             continue; // one same-provider retry
@@ -446,16 +636,36 @@ export async function runSearch(
           break;
         }
         if (res.status === 401 || res.status === 403 || res.status === 400) {
-          attempts.push(`search: [${query}] via ${p} -> error ${res.status} no retry`);
+          attempts.push(`search: [${query}] via ${via} -> error ${res.status} no retry`);
           break;
         }
         if (!res.ok) {
-          attempts.push(`search: [${query}] via ${p} -> error ${res.status} no retry`);
+          attempts.push(`search: [${query}] via ${via} -> error ${res.status} no retry`);
           break;
         }
-        const payload = (await res.json()) as unknown;
-        const hits = dedup(normalize(p, payload, numResults));
-        attempts.push(`search: [${query}] via ${p} -> ok ${hits.length}`);
+        let hits: Result[];
+        if (call.kind === "mcp") {
+          const result = parseMcpResult(await res.text());
+          const text = result ? firstTextContent(result) : undefined;
+          if (p === "exa") {
+            hits = text ? parseExaBlocks(text, numResults) : [];
+          } else if (text) {
+            hits = dedup(normalize(p, JSON.parse(text) as unknown, numResults));
+          } else {
+            attempts.push(`search: [${query}] via ${via} -> error bad-mcp-envelope no retry`);
+            break;
+          }
+        } else {
+          const payload = (await res.json()) as unknown;
+          if (p === "tavily" && isCapExhausted(payload)) {
+            const until = new Date(now + TAVILY_CAP_COOLDOWN_S * 1000).toISOString();
+            session.cooldowns[p] = until;
+            attempts.push(`search: [${query}] via ${via} -> cap-exhausted, cooldown 24h`);
+            break;
+          }
+          hits = dedup(normalize(p, payload, numResults));
+        }
+        attempts.push(`search: [${query}] via ${via} -> ok ${hits.length}`);
         session.sticky = p;
         writeSession(opts.sessionPath, session);
         return {
@@ -472,7 +682,7 @@ export async function runSearch(
           "name" in err &&
           (err as { name?: string }).name === "AbortError";
         attempts.push(
-          `search: [${query}] via ${p} -> ${isTimeout ? "timeout" : "error"} attempt ${attempt}`
+          `search: [${query}] via ${via} -> ${isTimeout ? "timeout" : "error"} attempt ${attempt}`
         );
         if (!retried) {
           retried = true;
@@ -491,10 +701,11 @@ async function main(): Promise<void> {
   const args = parseArgs(process.argv);
   const query = args["query"] ?? args["q"] ?? "";
   try {
+    const rawNum = args["numResults"] !== undefined ? Number(args["numResults"]) : 8;
     const out = await runSearch({
       query,
       provider: args["provider"] ?? "auto",
-      numResults: args["numResults"] !== undefined ? Number(args["numResults"]) : 8,
+      numResults: Number.isFinite(rawNum) ? rawNum : 8,
       type: (args["type"] as SearchType) ?? "auto",
       sessionPath: args["session"],
     });

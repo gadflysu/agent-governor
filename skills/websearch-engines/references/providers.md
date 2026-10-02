@@ -113,6 +113,47 @@ probe returned `monthly_cap_reached_bonus_eligible` (pay via x402, sign up
 for a key, or earn bonus credits). Treat cap-exhausted as a long cooldown
 and fail over; a key or OAuth login removes the cap.
 
+## Call shapes (verified live 2026-10-01)
+
+MCP envelope is identical for all engines — only endpoint, tool name, and
+`arguments` change. Send `Accept: application/json, text/event-stream` and
+parse `data:` SSE lines (or a direct JSON body) as
+`result.content[].text`:
+
+```bash
+# exa MCP (no key)
+curl -X POST https://mcp.exa.ai/mcp -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"web_search_exa","arguments":{"query":"Q","numResults":8}}}'
+# parallel MCP (no key; + Authorization: Bearer KEY when keyed)
+curl -X POST https://search.parallel.ai/mcp -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"web_search","arguments":{"objective":"Q","search_queries":["Q"]}}}'
+# firecrawl MCP (no key; + Authorization: Bearer KEY when keyed)
+curl -X POST https://mcp.firecrawl.dev/v2/mcp -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"firecrawl_search","arguments":{"query":"Q","limit":8}}}'
+# tavily MCP (key in ?tavilyApiKey= or Bearer, or keyless header)
+curl -X POST https://mcp.tavily.com/mcp/ -H "Accept: application/json, text/event-stream" \
+  -H "X-Tavily-Access-Mode: keyless" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"tavily_search","arguments":{"query":"Q","max_results":8}}}'
+```
+
+REST equivalents (vendor-native bodies):
+
+```bash
+# exa REST (key required: -H "x-api-key: KEY")
+curl -X POST https://api.exa.ai/search -d '{"query":"Q","numResults":8,"type":"auto"}'
+# parallel REST (key required: -H "x-api-key: KEY")
+curl -X POST https://api.parallel.ai/v1/search -d '{"search_queries":["Q"],"objective":"Q","mode":"basic"}'
+# firecrawl REST (key optional: -H "Authorization: Bearer KEY")
+curl -X POST https://api.firecrawl.dev/v2/search -d '{"query":"Q","limit":8}'
+# tavily REST (key required: -H "Authorization: Bearer KEY")
+curl -X POST https://api.tavily.com/search -d '{"query":"Q","max_results":8,"search_depth":"basic","chunks_per_source":3}'
+```
+
+Response shapes: exa text blocks (`Title:/URL:/Published:` + `Highlights:`),
+parallel JSON `{results:[{url,title,publish_date,excerpts[]}]}`,
+firecrawl JSON `{success,data:{web:[{url,title,description}]}}`,
+tavily JSON `{results:[{url,title,content,published_date}]}`.
+
 ## Normalized result contract
 
 Every provider output must converge to (see `runSearch()` return type in

@@ -8,7 +8,7 @@ description: >
   model cutoff.
 license: MIT
 metadata:
-  version: "0.6.0"
+  version: "0.6.1"
   author: "sd"
   compatibility: "codex, claude-code, agy, opencode"
 ---
@@ -25,16 +25,19 @@ subagent as a single code execution of `scripts/websearch-codemode.ts`.
 The parent only sends a compact brief and renders the returned hits.
 No key storage, no raw payloads in the parent context.
 
-Read `references/providers.md` for endpoints and result schema, then
-`references/failover-policy.md` for the loop compiled into code.
+You normally need neither reference file: endpoints, parameters, retry,
+and the result schema are compiled into `scripts/websearch-codemode.ts`.
+Open `references/providers.md` only when pinning provider-specific
+parameters (categories, sources, depths) or debugging a failed call; open
+`references/failover-policy.md` only when disputing selection, cooldowns,
+or sticky behavior.
 
 ## Golden Rules
 
 1. **Never store keys.** The script reads keys from the environment at call
-   time. If the script reports `skipped no env credential` for an engine
-   but a host integration exists (e.g. hosted MCP `web_search_exa`), the
-   subagent may call that integration once for the query, then normalize
-   per `references/providers.md`. Never print, log, or quote
+   time, falling back to verified anonymous transports (keyless hosted MCP
+   for exa/parallel, anonymous REST for firecrawl, keyless header for
+   tavily) when no key is configured. Never print, log, or quote
    key values anywhere.
 2. **Parent briefs, subagent decides.** The parent must not pre-check
    credentials, pick engines, or probe endpoints. Selection and failover
@@ -60,9 +63,10 @@ builtin: [absent | failed with error code]
 policy: run scripts/websearch-codemode.ts once; redact all credentials
 ```
 
-The subagent runs one code execution: it resolves credentials from env,
-loads `session.json`, and runs the full loop (pinned, else uniform random
-over credentialed engines, session-sticky until cooldown) with 25s timeout,
+The subagent runs one code execution: it resolves credentials from env
+(falling back to anonymous transports when no key is configured), loads
+`session.json`, and runs the full loop (pinned, else uniform random
+over available engines, session-sticky until cooldown) with 25s timeout,
 retry matrix, cooldown map, failover across all four engines, dedup and
 normalization, then writes back `session.json`. The `builtin`
 line records the caller-side precondition; the subagent never re-tries the
@@ -71,9 +75,8 @@ builtin itself. It returns only:
 1. Selection rationale, e.g. `pick: random exa (2 of 4)`.
 2. Attempt-log lines, e.g.
    `search: [query] via exa -> ok [n] | 429 cooldown 60s | error [code]`,
-   plus current cooldown notes. A `skipped no env credential` line is not a
-   failure: if a host integration covers that engine, call it once and
-   append its normalized hits.
+   plus current cooldown notes (`anon-mcp`/`anon` suffix marks anonymous
+   transports; `cap-exhausted` means a keyless budget ran dry).
 3. Normalized hits and the `Sources:` links.
 
 Raw provider payloads, SSE dumps, and full command output stay in the
