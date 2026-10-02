@@ -26,25 +26,22 @@ def resolve_destinations(scope: str, base_dir: Path = None):
         home = Path.home()
         agents_dir = home / ".agents" / "skills"
         claude_dir = home / ".claude" / "skills"
-        codex_dir = home / ".codex" / "skills"
     else:
         root = base_dir or Path.cwd()
         agents_dir = root / ".agents" / "skills"
         claude_dir = root / ".claude" / "skills"
-        codex_dir = root / ".codex" / "skills"
 
-    return agents_dir, claude_dir, codex_dir
+    return agents_dir, claude_dir
 
 
 def check_status(skill_name: str, scope: str = "global"):
     """Check the installation status of a skill across all agent paths."""
-    agents_dir, claude_dir, codex_dir = resolve_destinations(scope)
+    agents_dir, claude_dir = resolve_destinations(scope)
     print(f"\n--- Installation Status for '{skill_name}' ({scope} scope) ---")
 
     targets = [
         ("Agents Base (Codex/AGY/OpenCode)", agents_dir / skill_name),
         ("Claude Code Adapter", claude_dir / skill_name),
-        ("Codex Private Dir (Optional)", codex_dir / skill_name),
     ]
 
     for label, path in targets:
@@ -64,7 +61,6 @@ def install_skill(
     source_path: str,
     scope: str = "global",
     claude_mode: str = "symlink",
-    with_codex_link: bool = False,
     dry_run: bool = False,
     force: bool = False
 ):
@@ -85,14 +81,14 @@ def install_skill(
             print("\nUse --force to override validation errors.")
             return False
 
-    agents_dir, claude_dir, codex_dir = resolve_destinations(scope)
+    agents_dir, claude_dir = resolve_destinations(scope)
 
     print(f"\nDeploying skill '{skill_name}' (Scope: {scope})")
     print(f"  Source: {source}")
 
-    # Step 2: Install to .agents/skills (Canonical Base)
+    # Step 1: Install to .agents/skills (Canonical Base)
     agents_dest = agents_dir / skill_name
-    print(f"\n[1/3] Canonical Base (.agents/skills) -> Natively discovered by Codex, AGY, OpenCode")
+    print(f"\n[1/2] Canonical Base (.agents/skills) -> Natively discovered by Codex, AGY, OpenCode")
     if dry_run:
         print(f"  [DRY-RUN] Would create {agents_dir} and link/copy {source} -> {agents_dest}")
     else:
@@ -112,8 +108,8 @@ def install_skill(
                 shutil.copytree(source, agents_dest)
                 print(f"  Copied skill to: {agents_dest}")
 
-    # Step 3: Claude Code Adapter (~/.claude/skills)
-    print(f"\n[2/3] Claude Code Adapter (.claude/skills)")
+    # Step 2: Claude Code Adapter (~/.claude/skills)
+    print(f"\n[2/2] Claude Code Adapter (.claude/skills)")
     claude_dest = claude_dir / skill_name
     if dry_run:
         print(f"  [DRY-RUN] Would provision {claude_dest} via mode '{claude_mode}' pointing to {agents_dest}")
@@ -138,40 +134,18 @@ def install_skill(
             shutil.copytree(source, claude_dest)
             print(f"  Copied standalone copy to: {claude_dest}")
 
-    # Step 4: Optional Codex Link
-    if with_codex_link:
-        print(f"\n[3/3] Codex Explicit Symlink (.codex/skills)")
-        codex_dest = codex_dir / skill_name
-        if dry_run:
-            print(f"  [DRY-RUN] Would provision {codex_dest} pointing to {agents_dest}")
-        else:
-            codex_dir.mkdir(parents=True, exist_ok=True)
-            if codex_dest.exists() or codex_dest.is_symlink():
-                if codex_dest.is_symlink():
-                    codex_dest.unlink()
-                else:
-                    shutil.rmtree(codex_dest)
-            try:
-                codex_dest.symlink_to(agents_dest)
-                print(f"  Created Codex symlink: {codex_dest} -> {agents_dest}")
-            except Exception as e:
-                print(f"  Warning: failed to create codex symlink: {e}")
-    else:
-        print(f"\n[3/3] Codex Private Dir: Skipped (Codex natively scans .agents/skills).")
-
     print(f"\nSUCCESS: Skill '{skill_name}' successfully installed and ready for all 4 agents!\n")
     return True
 
 
 def uninstall_skill(skill_name: str, scope: str = "global", dry_run: bool = False):
     """Uninstall a skill from all targets."""
-    agents_dir, claude_dir, codex_dir = resolve_destinations(scope)
+    agents_dir, claude_dir = resolve_destinations(scope)
     print(f"\nUninstalling skill '{skill_name}' (Scope: {scope})...")
 
     targets = [
         ("Agents base", agents_dir / skill_name),
         ("Claude adapter", claude_dir / skill_name),
-        ("Codex link", codex_dir / skill_name),
     ]
 
     for label, path in targets:
@@ -198,7 +172,6 @@ def main():
     parser.add_argument("skill", help="Path to skill directory (or skill name when using --status / --uninstall)")
     parser.add_argument("--scope", choices=["global", "project"], default="global", help="Install scope (default: global)")
     parser.add_argument("--claude-mode", choices=["symlink", "copy"], default="symlink", help="Provisioning mode for Claude Code (default: symlink)")
-    parser.add_argument("--codex-link", action="store_true", help="Also create an explicit symlink in ~/.codex/skills")
     parser.add_argument("--dry-run", action="store_true", help="Preview actions without making filesystem changes")
     parser.add_argument("--status", action="store_true", help="Check installation status across all agents")
     parser.add_argument("--uninstall", action="store_true", help="Uninstall skill from agent directories")
@@ -220,7 +193,6 @@ def main():
         source_path=args.skill,
         scope=args.scope,
         claude_mode=args.claude_mode,
-        with_codex_link=args.codex_link,
         dry_run=args.dry_run,
         force=args.force
     )

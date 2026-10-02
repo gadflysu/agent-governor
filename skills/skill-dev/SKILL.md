@@ -134,7 +134,7 @@ Consult the installation guide: [installation-guide.md](references/installation-
 | Feature | OpenAI Codex | Anthropic Claude Code | Google Antigravity | OpenCode |
 | :--- | :---: | :---: | :---: | :---: |
 | **Scans `.agents/skills`** | **Native** | Via Symlink | **Native** | **Native** |
-| **Dedicated Path** | `~/.codex/skills/` | `~/.claude/skills/` | `.agents/skills/` | `.opencode/skills/` |
+| **Dedicated Path** | `~/.agents/skills/` (shared canonical, no separate dir) | `~/.claude/skills/` | `.agents/skills/` | `.opencode/skills/` |
 | **Whitelist Strictness** | Strict (5 keys) | Strict (6 keys) | Tolerant | Tolerant |
 | **Angle Brackets (`< >`)** | **Forbidden** | **Forbidden** | Allowed | Allowed |
 | **Progressive Disclosure** | Supported | Supported | Supported | Supported |

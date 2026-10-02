@@ -8,7 +8,7 @@ This document provides a deep technical analysis of how OpenAI Codex, Anthropic 
 
 | Agent | Discovery Paths | Discovery Mechanism | Strict Whitelist Check? |
 | :--- | :--- | :--- | :--- |
-| **OpenAI Codex** | 1. Workspace: `<repo>/.agents/skills/`<br>2. Global: `~/.agents/skills/`<br>3. Private: `~/.codex/skills/` | Natively scans `.agents/skills` recursively for `**/SKILL.md` | **YES (Hard crash on unwhitelisted keys)** |
+| **OpenAI Codex** | 1. Workspace: `<repo>/.agents/skills/`<br>2. Global: `~/.agents/skills/` | Natively scans `.agents/skills` recursively for `**/SKILL.md` | **YES (Hard crash on unwhitelisted keys)** |
 | **Anthropic Claude Code** | 1. Workspace: `<repo>/.claude/skills/`<br>2. Global: `~/.claude/skills/`<br>3. Plugins in `~/.claude/plugins/` | Scans `.claude/skills` for directories containing `SKILL.md` | **YES (Validator strictly allows 6 keys)** |
 | **Google Antigravity (`agy`)** | 1. Workspace: `<repo>/.agents/skills/`<br>2. Global: `~/.gemini/config/skills/`<br>3. Builtin: `~/.gemini/antigravity-cli/builtin/skills/` | Scans `.agents/skills` up to repo root; progressive disclosure | **NO (Tolerant; loads standard keys)** |
 | **OpenCode** | 1. Workspace: `<repo>/.opencode/skills/`<br>2. Auto-loaded: `~/.agents/skills/`<br>3. Auto-loaded: `~/.claude/skills/` | Hardcoded auto-loader reads both `~/.agents/skills` and `~/.claude/skills` | **NO (Unknown keys routed to options)** |
