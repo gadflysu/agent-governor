@@ -10,7 +10,21 @@ are loaded into context.
 | Exa | `exa` | `EXA_API_KEY` env or host `exa` integration |
 | Firecrawl | `firecrawl` | key optional: `FIRECRAWL_API_KEY` env or host `firecrawl` integration; `/v1/search` verified reachable without a key |
 | Parallel | `parallel` | `PARALLEL_API_KEY` env or host `parallel` integration |
-| Tavily | `tavily` | `TAVILY_API_KEY` env or host `tavily` integration |
+| Tavily | `tavily` | `TAVILY_API_KEY` env or host `tavily` integration; keyless MCP header documented below |
+
+## MCP inventory (endpoints speak JSON-RPC `tools/call`; tool lists probed live)
+
+| Endpoint | Tools (live `tools/list`) | Auth |
+| --- | --- | --- |
+| `https://mcp.exa.ai/mcp` | `web_search_exa`, `web_fetch_exa` | none; optional `?exaApiKey=` |
+| `https://search.parallel.ai/mcp` | `web_search`, `web_fetch` | none; optional `Authorization: Bearer` |
+| `https://mcp.firecrawl.dev/v2/mcp` | `firecrawl_scrape`, `firecrawl_search`, `firecrawl_parse` | none; optional `Authorization: Bearer` |
+| `https://mcp.tavily.com/mcp/` | `tavily_search`, `tavily_extract`, `tavily_crawl`, `tavily_map`, `tavily_research` | key (`?tavilyApiKey=` / Bearer / OAuth) or `X-Tavily-Access-Mode: keyless` |
+
+REST equivalents live under each provider note below; MCP and REST are
+different front doors over HTTP, not layers of each other — MCP adds
+`tools/list` discovery and one uniform envelope, REST exposes
+vendor-native parameters directly.
 
 ## Common parameters
 
@@ -60,8 +74,9 @@ rate limits, which follows the standard 429 cooldown path. A key raises
 quota and belongs in the `Authorization: Bearer` header, never in logs.
 Upstream opencode wires the same keyless posture through its keyless MCP
 server `https://mcp.firecrawl.dev/v2/mcp` (`firecrawl_search` tool), i.e.
-keyless by default, key only for limits. Cost reference: about 2 credits per
-10 results; scraping adds per-page costs.
+keyless by default, key only for limits. Either transport works: direct
+REST (used in our demos) or raw JSON-RPC to the keyless MCP. Cost
+reference: about 2 credits per 10 results; scraping adds per-page costs.
 
 ### parallel
 GA `/v1/search` (the old `/v1beta/search` is legacy): `search_queries` is
@@ -89,8 +104,14 @@ to control cost). Also: `topic` (`general`/`news`/`finance`),
 `time_range` (`day`/`week`/`month`/`year`), `start_date`/`end_date`,
 `include_answer=false` (keep false; answers bloat context). Returns
 `results[]` with `title`, `url`, `content`, `published_date`. Map
-`published_date` via `Date.parse`. Auth is mandatory: `Authorization:
-Bearer` key, no anonymous path (verified 401 without key).
+`published_date` via `Date.parse`. Auth: direct REST hard-requires a key
+(`Authorization: Bearer`, verified 401 without key). A keyless hosted MCP
+exists at `https://mcp.tavily.com/mcp/` (tools `tavily_search`,
+`tavily_extract`, ...) selected by header `X-Tavily-Access-Mode: keyless`
+— but its free shared budget can exhaust: on 2026-10-01 a live keyless
+probe returned `monthly_cap_reached_bonus_eligible` (pay via x402, sign up
+for a key, or earn bonus credits). Treat cap-exhausted as a long cooldown
+and fail over; a key or OAuth login removes the cap.
 
 ## Normalized result contract
 
