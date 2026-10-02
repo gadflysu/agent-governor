@@ -5,7 +5,8 @@ description: >
   selection, retry, and cooldown failover. Use ONLY when the agent has no
   builtin websearch tool or when builtin search calls fail or error; otherwise
   prefer the builtin tool. Covers current docs, releases, or facts beyond the
-  model cutoff.
+  model cutoff. An explicit user request to use this skill always applies,
+  regardless of builtin health.
 license: MIT
 metadata:
   version: "0.6.1"
@@ -51,6 +52,8 @@ or sticky behavior.
 6. **Backup position.** The caller tries the host builtin websearch tool
    first and invokes this skill only on absent or failing builtin. Inside
    the skill, never attempt the builtin — it is taken as already failed.
+   Exception: an explicit user request to use this skill always wins — run
+   it unconditionally, no refusal, no lecture about the builtin.
 
 ## Delegate everything (default path)
 
