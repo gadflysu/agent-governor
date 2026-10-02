@@ -30,8 +30,11 @@ Read `references/providers.md` for endpoints and result schema, then
 
 ## Golden Rules
 
-1. **Never store keys.** Keys are read from the environment or host
-   integration at call time, inside the subagent. Never print, log, or quote
+1. **Never store keys.** The script reads keys from the environment at call
+   time. If the script reports `skipped no env credential` for an engine
+   but a host integration exists (e.g. hosted MCP `web_search_exa`), the
+   subagent may call that integration once for the query, then normalize
+   per `references/providers.md`. Never print, log, or quote
    key values anywhere.
 2. **Parent briefs, subagent decides.** The parent must not pre-check
    credentials, pick engines, or probe endpoints. Selection and failover
@@ -68,7 +71,9 @@ builtin itself. It returns only:
 1. Selection rationale, e.g. `pick: random exa (2 of 4)`.
 2. Attempt-log lines, e.g.
    `search: [query] via exa -> ok [n] | 429 cooldown 60s | error [code]`,
-   plus current cooldown notes.
+   plus current cooldown notes. A `skipped no env credential` line is not a
+   failure: if a host integration covers that engine, call it once and
+   append its normalized hits.
 3. Normalized hits and the `Sources:` links.
 
 Raw provider payloads, SSE dumps, and full command output stay in the

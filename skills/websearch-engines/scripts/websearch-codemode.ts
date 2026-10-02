@@ -422,7 +422,7 @@ export async function runSearch(
       continue;
     }
     if (!hasCredential(p, env) && p !== "firecrawl") {
-      attempts.push(`search: [${query}] via ${p} -> skipped no credential`);
+      attempts.push(`search: [${query}] via ${p} -> skipped no env credential (caller may try host integration)`);
       continue;
     }
     let retried = false;
