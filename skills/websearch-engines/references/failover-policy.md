@@ -1,17 +1,18 @@
 # Failover Policy Reference
 
-V2-parity behavior for a no-runtime skill. The agent keeps all state in the
-conversation because there is no daemon or shared store.
+Code Mode behavior: the deterministic loop is compiled into
+`scripts/websearch-codemode.ts`. The agent keeps no conversational state;
+`session.json` (`{sticky, cooldowns}`) is the only store.
 
 ## Selection
 
 - Pinned: `websearch.provider: exa | firecrawl | parallel | tavily` uses that
   provider and skips random selection.
-- Random: pick uniformly from providers with usable credentials. Without code
-  execution, use any fair manual pick (die roll, host random, or first-letter
-  hash) and state it, e.g. `random pick: firecrawl (2 of 4)`.
-- Session-sticky: keep the picked provider for later queries in the same
-  session until it enters cooldown.
+- Random: pick uniformly from providers with usable credentials. In code
+  via `Math.random()` over non-cooling credentialed engines; log it, e.g.
+  `pick: random firecrawl (2 of 4)`.
+- Session-sticky: `session.json.sticky` holds the last working provider until
+  it enters cooldown.
 
 ## Retry matrix
 
@@ -25,11 +26,9 @@ conversation because there is no daemon or shared store.
 ## Cooldown
 
 - Duration: `Retry-After` response seconds when present and valid, else 60s.
-- Scope: per workspace/conversation. Note it inline, e.g.
-  `tavily cooling until 12:04:30Z`.
-- A cooled provider is skipped by random selection until its deadline passes.
-- Moving to a new session clears stickiness but keeps noted cooldowns if the
-  workspace is shared.
+- Scope: `session.json.cooldowns`. A cooled provider is skipped until its deadline passes.
+- Moving to a new session clears `sticky` but keeps noted cooldowns if the
+  workspace is shared (same `session.json`).
 
 ## Attempt log
 
@@ -39,30 +38,37 @@ Keep one compact line per search so the next turn can rehydrate:
 search: [query] via [provider] -> ok [n] | 429 cooldown 60s | error [code]
 ```
 
-## Delegated loop (subagent owns everything)
+## Delegated loop (subagent runs code once)
 
-The subagent owns selection, attempts, cooldown state, and failover end to
-end within its run. The parent brief carries at most the query, `auto` or a
-pinned provider, `numResults`, `type`, known cooldowns, and the `builtin:
-[absent | failed]` precondition; the subagent builds and keeps its own
-cooldown map regardless.
+The subagent runs `scripts/websearch-codemode.ts` once per search. The brief
+carries at most the query, `auto` or a pinned provider, `numResults`, `type`,
+`session.json` path, and the `builtin: [absent | failed]` precondition.
 
-Subagent loop (the builtin is already established absent or failed by the
+Code loop (the builtin is already established absent or failed by the
 caller before invocation — never attempt it here):
 
-1. Resolve credentials per engine from env or host integration at call time.
-2. Select: pinned provider wins; else uniform random over credentialed
-   engines; stay sticky until that engine cools down.
-3. Attempt with 25s timeout; apply the retry matrix; record cooldowns.
-4. Fail over across all four engines until hits arrive or every engine is
-   exhausted or cooling; then stop and report.
-5. Return selection rationale, full attempt log, normalized hits, and
-   `Sources:` links. Raw bodies never leave the subagent context.
+```ts
+session = load(sessionPath);               // {sticky, cooldowns}
+first = select(pinned ?? sticky ?? random(credentialed - cooling));
+for (p of [first, ...rest]) {              // at most one full pass
+  if (cooling(p) || !credential(p)) continue;
+  for (attempt = 1; attempt <= 2; attempt++) {
+    res = await fetchWithTimeout(buildRequest(p), 25_000);
+    if (429) { cooldown(p); break; }       // fail over, no retry
+    if (timeout || 5xx) { if (first try) continue; else break; }
+    if (401/403/400) break;                // no retry
+    return done(normalize(dedup(res)), sticky = p);
+  }
+}
+persist(session); return emptyWithEarliestRetry();
+```
+
+Raw bodies never leave the code runtime. Return selection rationale, full
+attempt log, normalized hits, and `Sources:` links.
 
 Attempt budget guard: at most two attempts per engine (one retry only for
 timeout/5xx), at most one full pass over all four engines, then stop. When
-subagents are unavailable, the parent follows the same loop inline but still
-truncates raw output before reasoning over it.
+subagents are unavailable, run the same script inline.
 
 ## Permissions and disable
 

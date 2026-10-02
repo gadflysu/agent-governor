@@ -8,24 +8,25 @@ description: >
   model cutoff.
 license: MIT
 metadata:
-  version: "0.5.1"
+  version: "0.6.0"
   author: "sd"
   compatibility: "codex, claude-code, agy, opencode"
 ---
 
 # Websearch Engines
 
-No-runtime backup skill. It runs only when the host has no builtin
+Code Mode backup skill. It runs only when the host has no builtin
 websearch tool or when builtin search calls fail or error — that routing
 decision belongs to the caller, before this skill is invoked. Inside the
 skill there is no builtin attempt: the builtin is taken as already absent
 or failed. The whole backup loop — engine selection, credential checks,
 attempts, retry, cooldown failover, normalization — runs inside one
-subagent. The parent only sends a compact brief and renders the returned
-hits. No scripts, no key storage, no raw payloads in the parent context.
+subagent as a single code execution of `scripts/websearch-codemode.ts`.
+The parent only sends a compact brief and renders the returned hits.
+No key storage, no raw payloads in the parent context.
 
 Read `references/providers.md` for endpoints and result schema, then
-`references/failover-policy.md` for the loop the subagent owns.
+`references/failover-policy.md` for the loop compiled into code.
 
 ## Golden Rules
 
@@ -51,15 +52,16 @@ Send one subagent this brief and nothing else:
 
 ```text
 task: websearch [query] | provider: [pinned id or auto] |
-numResults: [n] type: [auto] | cooldowns: [known ones, or none] |
+numResults: [n] type: [auto] | session: [path to session.json] |
 builtin: [absent | failed with error code]
-policy: references/failover-policy.md loop; redact all credentials
+policy: run scripts/websearch-codemode.ts once; redact all credentials
 ```
 
-The subagent owns the full loop: credential check, engine selection
-(pinned, else uniform random over credentialed engines, session-sticky
-until cooldown), attempts with 25s timeout, retry matrix, cooldown map,
-failover across all four engines, dedup and normalization. The `builtin`
+The subagent runs one code execution: it resolves credentials from env,
+loads `session.json`, and runs the full loop (pinned, else uniform random
+over credentialed engines, session-sticky until cooldown) with 25s timeout,
+retry matrix, cooldown map, failover across all four engines, dedup and
+normalization, then writes back `session.json`. The `builtin`
 line records the caller-side precondition; the subagent never re-tries the
 builtin itself. It returns only:
 
@@ -70,32 +72,24 @@ builtin itself. It returns only:
 3. Normalized hits and the `Sources:` links.
 
 Raw provider payloads, SSE dumps, and full command output stay in the
-subagent context. The parent renders the answer from the returned hits.
+subagent context and inside the code runtime. The parent renders the answer from the returned hits.
 
-Parent session state: subagents are discarded after each run, so stickiness
-lives with the parent. After every search, retain one line — `sticky:
-[provider], cooldowns: [...]` — and include it in the next brief. The
-subagent keeps using the sticky provider unless it is cooling or exhausted,
-then re-picks, reports the switch, and the parent updates its retained line.
+Session state lives in `session.json`, owned by the code bundle
+(`{sticky, cooldowns}`). The parent never tracks `sticky:` lines; the
+subagent loads and persists the file across runs.
 
 ## Inline fallback (no subagents only)
 
-Only when the host has no subagents or background tasks, run this loop
-inline, still truncating raw output before reasoning over it:
+Only when the host has no subagents or background tasks, run the same code
+bundle inline instead of hand-calling REST:
 
-1. **Select:** pinned `websearch.provider` wins; else uniform random over
-   credentialed engines; sticky until cooldown. See
-   [failover-policy.md](references/failover-policy.md).
-2. **Execute:** provider REST directly per
-   [providers.md](references/providers.md), 25s timeout — the builtin is
-   already established absent or failed before invocation, so there is
-   nothing to try first. `webfetch` only
-   expands a URL already found by search.
-3. **Retry:** 429 → cooldown (`Retry-After` else 60s) and fail over; timeout
+1. **Run:** `node --experimental-strip-types scripts/websearch-codemode.ts --query "[q]" --provider [auto|id] --numResults [n] --type [auto|fast|deep] --session [path]` with 25s per-attempt timeout inside the script.
+2. **Retry:** handled in code: 429 → cooldown (`Retry-After` else 60s) and fail over; timeout
    or 5xx → one same-provider retry then fail over; 4xx non-429 or auth
    error → no retry, fail over or report credentials; all cooling → fail
-   immediately with earliest retry time. Never busy-loop.
-4. **Normalize and answer:** hits converge to
+   immediately with earliest retry time. Never busy-loop. `webfetch` only
+   expands a URL already returned by search.
+3. **Normalize and answer:** hits converge to
    `{url, title?, content?, time{published?}}`, deduped by exact URL in
    discovery order, first non-empty title kept; `content` is an attributed
    summary, never a verbatim dump; zero grounded sources is reported

@@ -1,6 +1,9 @@
 # Providers Reference
 
 Four supported providers. IDs match OpenCode V2 `websearch.provider` values.
+Code Mode entrypoint is `scripts/websearch-codemode.ts` (`runSearch()`),
+which calls the REST endpoints below directly — no MCP Tool Definitions
+are loaded into context.
 
 | Provider | ID | Credential source |
 | --- | --- | --- |
@@ -91,7 +94,8 @@ Bearer` key, no anonymous path (verified 401 without key).
 
 ## Normalized result contract
 
-Every provider output must converge to:
+Every provider output must converge to (see `runSearch()` return type in
+`scripts/websearch-codemode.ts`):
 
 ```ts
 type Result = {
