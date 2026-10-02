@@ -1,0 +1,18 @@
+{
+  "skill_name": "websearch-engines",
+  "triggers": {
+    "positive": [
+      "Use websearch-engines to find the latest release notes",
+      "The builtin websearch tool is unavailable; search current API docs",
+      "The builtin search call failed, so use the backup web search",
+      "Search facts beyond the model cutoff using the backup engines"
+    ],
+    "negative": [
+      "Use the healthy builtin web search for current news",
+      "Summarize this local Markdown file without internet access",
+      "Fetch and inspect this one known URL",
+      "Explain how binary search works"
+    ]
+  },
+  "evals": []
+}

@@ -150,13 +150,17 @@ function pickProvider(
   // out of the pool.
   const avail = PROVIDER_ORDER.filter((p) => !isCooling(p, s, now));
   if (
-    (requested === "exa" ||
-      requested === "firecrawl" ||
-      requested === "parallel" ||
-      requested === "tavily") &&
-    avail.includes(requested as ProviderId)
+    requested === "exa" ||
+    requested === "firecrawl" ||
+    requested === "parallel" ||
+    requested === "tavily"
   ) {
-    return { first: requested as ProviderId, rationale: `pick: pinned ${requested}` };
+    return {
+      first: requested,
+      rationale: avail.includes(requested)
+        ? `pick: pinned ${requested}`
+        : `pick: pinned ${requested} (cooling; failover enabled)`,
+    };
   }
   if (requested !== "auto" && requested !== "" && requested !== undefined) {
     return {
@@ -299,8 +303,9 @@ function buildCall(
   }
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${key}`,
   };
+  if (p === "parallel") headers["x-api-key"] = key;
+  else headers["Authorization"] = `Bearer ${key}`;
   if (p === "exa") {
     return {
       url: ENDPOINTS[p],
@@ -378,27 +383,38 @@ function isCapExhausted(payload: unknown): boolean {
   return /cap_reached|cap-exhausted|monthly_cap/i.test(hay);
 }
 
+interface McpResponse {
+  result?: Record<string, unknown>;
+  isError: boolean;
+}
+
 // Unwrap an MCP JSON-RPC response body (direct JSON or SSE `data:` frames)
-// into the `result` object.
-function parseMcpResult(bodyText: string): Record<string, unknown> | undefined {
-  const tryResult = (s: string): Record<string, unknown> | undefined => {
+// while preserving protocol and tool-level error state.
+function parseMcpResponse(bodyText: string): McpResponse | undefined {
+  const tryEnvelope = (s: string): McpResponse | undefined => {
     try {
-      const d = JSON.parse(s) as { result?: unknown };
-      return typeof d.result === "object" && d.result !== null
-        ? (d.result as Record<string, unknown>)
-        : undefined;
+      const d = JSON.parse(s) as { result?: unknown; error?: unknown };
+      const result =
+        typeof d.result === "object" && d.result !== null
+          ? (d.result as Record<string, unknown>)
+          : undefined;
+      if (!result && d.error === undefined) return undefined;
+      return {
+        result,
+        isError: d.error !== undefined || result?.["isError"] === true,
+      };
     } catch {
       return undefined;
     }
   };
   const trimmed = bodyText.trim();
   if (trimmed.startsWith("{")) {
-    const direct = tryResult(trimmed);
+    const direct = tryEnvelope(trimmed);
     if (direct) return direct;
   }
   for (const line of trimmed.split("\n")) {
     if (!line.startsWith("data: ")) continue;
-    const r = tryResult(line.slice(6).trim());
+    const r = tryEnvelope(line.slice(6).trim());
     if (r) return r;
   }
   return undefined;
@@ -532,12 +548,58 @@ function normalize(p: ProviderId, payload: unknown, numResults: number): Result[
   return out.slice(0, numResults);
 }
 
+function safeHttpUrl(raw: string): string | undefined {
+  if (/[\u0000-\u0020\u007f]/.test(raw)) return undefined;
+  try {
+    const url = new URL(raw);
+    if ((url.protocol !== "http:" && url.protocol !== "https:") || !url.hostname) {
+      return undefined;
+    }
+    if (url.username || url.password) return undefined;
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function sourceLink(hit: Result): string {
+  const rawLabel = (hit.title ?? hit.url)
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
+  const label = rawLabel
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\\|`|\*|_|\[|\]|\{|\}|\(|\)|#|\+|\.|!|\||~|-/g, "\\$&");
+  const destination = hit.url
+    .replace(/\\/g, "%5C")
+    .replace(/\(/g, "%28")
+    .replace(/\)/g, "%29");
+  return `[${label}](${destination})`;
+}
+
 function dedup(hits: Result[]): Result[] {
-  const seen = new Set<string>();
+  const byUrl = new Map<string, Result>();
   const out: Result[] = [];
   for (const h of hits) {
-    if (seen.has(h.url)) continue;
-    seen.add(h.url);
+    const url = safeHttpUrl(h.url);
+    if (!url) continue;
+    h.url = url;
+    const existing = byUrl.get(url);
+    if (existing) {
+      if (!existing.title && h.title) existing.title = h.title;
+      if (h.content && h.content !== existing.content) {
+        existing.content = existing.content
+          ? `${existing.content} ${h.content}`.slice(0, 1200)
+          : h.content;
+      }
+      if (existing.time.published === undefined && h.time.published !== undefined) {
+        existing.time.published = h.time.published;
+      }
+      continue;
+    }
+    byUrl.set(url, h);
     if (!h.title) delete h.title;
     if (!h.content) delete h.content;
     if (h.time.published === undefined) h.time = {};
@@ -645,14 +707,22 @@ export async function runSearch(
         }
         let hits: Result[];
         if (call.kind === "mcp") {
-          const result = parseMcpResult(await res.text());
-          const text = result ? firstTextContent(result) : undefined;
+          const mcp = parseMcpResponse(await res.text());
+          if (mcp?.isError) {
+            attempts.push(`search: [${query}] via ${via} -> error mcp-tool-error no retry`);
+            break;
+          }
+          const text = mcp?.result ? firstTextContent(mcp.result) : undefined;
           if (p === "exa") {
-            hits = text ? parseExaBlocks(text, numResults) : [];
+            hits = text ? dedup(parseExaBlocks(text, numResults)) : [];
           } else if (text) {
             hits = dedup(normalize(p, JSON.parse(text) as unknown, numResults));
           } else {
             attempts.push(`search: [${query}] via ${via} -> error bad-mcp-envelope no retry`);
+            break;
+          }
+          if (hits.length === 0) {
+            attempts.push(`search: [${query}] via ${via} -> error bad-mcp-result no retry`);
             break;
           }
         } else {
@@ -672,7 +742,7 @@ export async function runSearch(
           pick: rationale,
           attempts,
           hits,
-          sources: hits.map((h) => `[${h.title ?? h.url}](${h.url})`),
+          sources: hits.map(sourceLink),
           cooldowns: session.cooldowns,
         };
       } catch (err) {
@@ -693,6 +763,10 @@ export async function runSearch(
     }
   }
 
+  if (PROVIDER_ORDER.every((p) => isCooling(p, session, now))) {
+    const earliest = earliestRetry(session, now);
+    if (earliest) attempts.push(`all cooling until ${earliest}`);
+  }
   writeSession(opts.sessionPath, session);
   return { pick: rationale, attempts, hits: [], sources: [], cooldowns: session.cooldowns };
 }
@@ -716,7 +790,7 @@ async function main(): Promise<void> {
   }
 }
 
-const isMain = process.argv[1]?.endsWith("websearch-codemode.ts") ?? false;
+const isMain = process.argv[1]?.split(/[\\/]/).pop() === "websearch-codemode.ts";
 if (isMain) {
   void main();
 }
