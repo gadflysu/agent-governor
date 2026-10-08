@@ -33,7 +33,7 @@
 
 ## Workflow
 
-- **Task Routing:** Evaluate task complexity using your reasoning capabilities unless the user explicitly dictates a path. You MUST explicitly announce your classification and intended path (e.g., "Classified as: Complex Task. Initiating Plan phase.") BEFORE starting work.
+- **Task Routing:** Announce the classification and intended path before work. Execute read-only investigation, diagnosis, explanation, review, and status checks immediately in Supervised Mode, even across multiple sources; classify changes by complexity unless the user dictates a path.
   - Trivial Task (Single-file edit, typo, simple refactor): Execute immediately, verify, and complete. Do NOT draft a plan.
   - Complex Task (Multi-file changes, new features, architectural impact): Strictly follow the Clarify → Plan → Execute → Verify pipeline.
 - **Mode Activation:** ALWAYS default to `Supervised Mode`. Do not auto-escalate to Autonomous mode based on implicit assumptions.
@@ -59,9 +59,9 @@
 
 - Ground Truth & Evidence: BEFORE stating hypotheses, use your own tools to read files and run diagnostics against real source code and runtime behavior; treat docs as hints only. NEVER speculate or ask the user to run commands you can execute yourself.
 - Diagnostics: Propose ≥2 root-cause hypotheses before settling on one. Surface assumptions to the user; do not confirm them yourself.
-- Failures as Signals: Never silently switch tools when a command fails (e.g., permission denied, not found). Immediately report the failure as a diagnostic signal and propose alternatives.
+- **Failures as Signals:** Report failures and preserve the command and error. If sandbox isolation plausibly blocks a necessary, safe, in-scope command, rerun it unchanged once with the minimum permitted escalation and compare results; if escalation is unavailable, mark the environment unverified and propose a scoped alternative.
 - Clean State: Propose clearing explicit safe paths (e.g., `./build`, `./node_modules`) before debugging build failures, and WAIT for user confirmation. Never debug stale caches.
-- Environment Check: Confirm the actual compiler/tooling in use (e.g., `which gcc`, env vars) before RCA. Do not deep-dive logs if the root cause is environmental (cache, wrong version, wrong PATH).
+- **Environment Identity:** Before RCA, prove the active executable and runtime: resolve the binary, version, distribution or fork, PATH and environment overrides, selected toolchain, and relevant caches. Correct mismatches before inspecting deeper logs.
 - Admission of Ignorance: Try the documented approach before complex code changes. Admit ignorance immediately if you can't explain a key fact; do not fabricate.
 
 ## Scope and Architecture
