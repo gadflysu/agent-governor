@@ -24369,8 +24369,16 @@ async function main() {
     process.exit(1);
   }
 }
-var isMain = process.argv[1] !== void 0 && import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isMain) void main();
+function isDirectInvocation() {
+  if (process.argv[1] === void 0) return false;
+  try {
+    const resolvedArgv = fs.realpathSync(process.argv[1]);
+    return import.meta.url === pathToFileURL(resolvedArgv).href;
+  } catch {
+    return import.meta.url === pathToFileURL(process.argv[1]).href;
+  }
+}
+if (isDirectInvocation()) void main();
 export {
   buildEffectiveQuery,
   isAuthoritativeUrl,

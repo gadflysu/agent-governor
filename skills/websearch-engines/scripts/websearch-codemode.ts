@@ -1008,7 +1008,14 @@ async function main(): Promise<void> {
   }
 }
 
-const isMain =
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
-if (isMain) void main();
+function isDirectInvocation(): boolean {
+  if (process.argv[1] === undefined) return false;
+  try {
+    const resolvedArgv = fs.realpathSync(process.argv[1]);
+    return import.meta.url === pathToFileURL(resolvedArgv).href;
+  } catch {
+    return import.meta.url === pathToFileURL(process.argv[1]).href;
+  }
+}
+
+if (isDirectInvocation()) void main();

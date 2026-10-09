@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import {
@@ -1150,6 +1150,20 @@ test("authoritative source-type filters non-authoritative domains while strictly
   assert.equal(result.hits[0].url, "https://reuters.com/article1");
   assert.equal(result.hits[1].url, "https://bls.gov/release");
   assert.equal(result.hits[2].url, "https://arxiv.org/abs/2401.00001");
+});
+
+test("built CLI executes main when invoked via symlink without silent exit", () => {
+  const bundle = new URL("./websearch-codemode.mjs", import.meta.url).pathname;
+  const tempDir = getTestTempDir("symlink-test-");
+  const symlinkPath = join(tempDir, "websearch-symlink.mjs");
+  try {
+    symlinkSync(bundle, symlinkPath);
+    const res = spawnSync(process.execPath, [symlinkPath, "--help"], { encoding: "utf8" });
+    assert.equal(res.status, 1);
+    assert.ok(res.stderr.includes("query must be at least 2 chars"));
+  } finally {
+    try { rmSync(tempDir, { recursive: true, force: true }); } catch {}
+  }
 });
 
 
