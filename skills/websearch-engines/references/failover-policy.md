@@ -1,94 +1,69 @@
 # Failover Policy Reference
 
-Code Mode behavior: the deterministic loop is compiled into
-`scripts/websearch-codemode.ts`. The agent keeps no conversational state;
-`session.json` (`{sticky, cooldowns}`) is the only store.
+The Code Mode loop runs from the bundled
+`scripts/websearch-codemode.mjs`. The caller delegates one invocation to one
+worker and receives a compact normalized result. The parent keeps no search
+state; `session.json` stores `{ sticky, cooldowns }`. If delegation is
+unavailable, inline execution uses the same bundle and behavior.
 
-## Selection
+## Provider selection
 
-- Pinned: `websearch.provider: exa | firecrawl | parallel | tavily` tries that
-  provider first and skips random selection. If it is cooling or fails, continue
-  through the remaining providers in the same bounded pass.
-- Random: pick uniformly from available providers. In code via `Math.random()`
-  over non-cooling engines (keyed or anonymous); log it, e.g.
-  `pick: random firecrawl (2 of 4)`.
-- Session-sticky: `session.json.sticky` holds the last working provider until
-  it enters cooldown.
+- A pinned provider is tried first. If it is cooling or fails, continue once
+  through the remaining providers in the same pass.
+- Otherwise, reuse the session-sticky provider while it is available. With no
+  usable sticky choice, select uniformly from providers outside cooldown.
+- A provider becomes sticky only after a non-empty normalized success.
 
-## Retry matrix
+## Attempt and retry policy
 
-| Signal | Action |
-| --- | --- |
-| HTTP 429 | Cooldown this provider, fail over to next available |
-| Timeout / 5xx | One same-provider retry, then fail over |
-| 401 / 403 / 400 | No retry on this provider; fail over or report credentials |
-| MCP JSON-RPC error / `result.isError` / empty or unparseable result | No retry on this provider; fail over |
-| All cooling | Fail immediately with earliest retry time |
+Each provider gets one shared 25-second budget for connection and tool call,
+including any same-provider retry. A fresh MCP client and Streamable HTTP
+transport are created for each attempt. Protocol version negotiation is
+explicitly automatic. The known tool is called directly; production does not
+run `listTools()`. Client and transport cleanup runs in `finally` and cannot
+replace the primary result or error.
 
-## Cooldown
+| Outcome | Same-provider retry | Next provider |
+| --- | --- | --- |
+| Timeout, network failure, negotiation failure, malformed protocol result, or HTTP 5xx | Once, only if the shared 25-second budget remains | After retry fails or budget expires |
+| HTTP 429 | No | Yes; set cooldown |
+| Tavily cap marker | No | Yes; set 24-hour cooldown |
+| HTTP 400, 401, or 403; unknown tool; invalid arguments | No | Yes |
+| MCP `isError`, malformed tool output, or valid zero-result response | No | Yes |
+| Non-empty normalized result | No | Return success and set sticky provider |
 
-- Duration: `Retry-After` response seconds when present and valid, else 60s.
-- Scope: `session.json.cooldowns`. A cooled provider is skipped until its deadline passes.
-- Moving to a new session clears `sticky` but keeps noted cooldowns if the
-  workspace is shared (same `session.json`).
+Any failure or empty result leaves sticky selection unchanged. If every
+provider is cooling or fails, return an empty compact result with redacted
+attempt diagnostics and the earliest cooldown deadline. MCP is the only
+transport used by the runtime.
 
-## Attempt log
+## Cooldowns and diagnostics
 
-Keep one compact line per search so the next turn can rehydrate:
+For HTTP 429, use a valid `Retry-After` value when present; otherwise use 60
+seconds. Tavily cap exhaustion uses 24 hours. Cooldowns live in
+`session.json.cooldowns`; cooling providers are skipped until their deadline.
+Logs may include the query and bounded error category, but never API keys,
+request headers, raw MCP frames, or complete provider payloads.
 
-```text
-search: [query] via [provider] -> ok [n] | 429 cooldown 60s | error [code]
-```
-
-## Delegated loop (subagent runs code once)
-
-The caller resolves the skill root from the loaded `SKILL.md`, substitutes
-that absolute path into `[skill_root]/scripts/websearch-codemode.ts`, and sends
-it to the subagent. The brief carries at most the query, `auto` or a pinned
-provider, `numResults`, `type`, `session.json` path, and the
-`builtin: [absent | failed]` precondition.
-
-Code loop (the builtin is already established absent or failed by the
-caller before invocation — never attempt it here):
-
-```ts
-session = load(sessionPath);               // {sticky, cooldowns}
-first = select(pinned ?? sticky ?? random(available - cooling));
-for (p of [first, ...rest]) {              // at most one full pass
-  if (cooling(p)) continue;
-  for (attempt = 1; attempt <= 2; attempt++) {
-    res = await fetchWithTimeout(buildRequest(p), 25_000);
-    if (429) { cooldown(p); break; }       // fail over, no retry
-    if (timeout || 5xx) { if (first try) continue; else break; }
-    if (401/403/400) break;                // no retry
-    if (mcp.error || mcp.result.isError) break;
-    hits = dedup(normalize(res));
-    if (isMcp(res) && hits.length === 0) break;
-    return done(hits, sticky = p);
-  }
-}
-persist(session); return emptyWithEarliestRetry();
-```
-
-Raw bodies never leave the code runtime. Return selection rationale, full
-attempt log, normalized hits, and `Sources:` links.
-
-Attempt budget guard: at most two attempts per engine (one retry only for
-timeout/5xx), at most one full pass over all four engines, then stop. When
-subagents are unavailable, run the same script inline.
-
-## Permissions and disable
-
-- Treat the query string as the permission resource for `websearch`.
-- Ask before searches not explicitly allowed by host policy.
-- `websearch: false` removes the tool; report search unavailable instead of
-  working around it.
-- Redact keys, tokens, account IDs, and raw auth headers in every report.
-
-## Worked example
+Example:
 
 ```text
-search: [bun latest release 2026] via random pick tavily (1 of 4) -> 429 cooldown 60s
-search: [bun latest release 2026] via exa -> ok 8
-cooldowns: tavily until 12:04:30Z
+search: [query] via random exa (1 of 4) -> 5xx retry
+search: [query] via exa -> 5xx no retry
+search: [query] via firecrawl -> ok 8
 ```
+
+## Delegate and inline execution
+
+Resolve the absolute directory containing the loaded `SKILL.md` as
+`[skill_root]`. The delegated worker runs exactly one invocation of
+`node "[skill_root]/scripts/websearch-codemode.mjs"` with the query, provider,
+result count, type, and session path. It returns the selection rationale,
+compact attempt lines, normalized hits, and source links. It keeps raw tool
+content within the runtime.
+
+When no worker is available, run that same bundle inline. Both paths share
+selection, retry, cooldown, normalization, deduplication, URL validation,
+Markdown source escaping, and session persistence. See the
+[provider reference](providers.md) for the fixed endpoint, auth, and argument
+matrix.
