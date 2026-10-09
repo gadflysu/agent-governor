@@ -10,19 +10,18 @@ This document provides a deep technical analysis of how OpenAI Codex, Anthropic 
 | :--- | :--- | :--- | :--- |
 | **OpenAI Codex** | 1. Workspace: `<repo>/.agents/skills/`<br>2. Global: `~/.agents/skills/` | Natively scans `.agents/skills` recursively for `**/SKILL.md` | **YES (Hard crash on unwhitelisted keys)** |
 | **Anthropic Claude Code** | 1. Workspace: `<repo>/.claude/skills/`<br>2. Global: `~/.claude/skills/`<br>3. Plugins in `~/.claude/plugins/` | Scans `.claude/skills` for directories containing `SKILL.md` | **YES (Validator strictly allows 6 keys)** |
-| **Google Antigravity (`agy`)** | 1. Workspace: `<repo>/.agents/skills/`<br>2. Global: `~/.gemini/config/skills/`<br>3. Builtin: `~/.gemini/antigravity-cli/builtin/skills/` | Scans `.agents/skills` up to repo root; progressive disclosure | **NO (Tolerant; loads standard keys)** |
+| **Google Antigravity (`agy`)** | 1. Workspace: `<repo>/.agents/skills/`<br>2. Shared: `~/.gemini/skills/`<br>3. Global: `~/.gemini/antigravity-cli/skills/`<br>4. Builtin: `~/.gemini/antigravity-cli/builtin/skills/` | Scans workspace `.agents/skills` up to repo root; loads shared skills from `~/.gemini/skills/` | **NO (Tolerant; loads standard keys)** |
 | **OpenCode** | 1. Workspace: `<repo>/.opencode/skills/`<br>2. Auto-loaded: `~/.agents/skills/`<br>3. Auto-loaded: `~/.claude/skills/` | Hardcoded auto-loader reads both `~/.agents/skills` and `~/.claude/skills` | **NO (Unknown keys routed to options)** |
 
 ---
 
 ## 2. Key Takeaways for Developers
 
-### Why `.agents/skills` is the Universal Hub
-- **Codex** natively discovers skills in `.agents/skills`.
-- **Antigravity (agy)** natively discovers skills in `.agents/skills`.
-- **OpenCode** natively auto-loads all skills in `~/.agents/skills`.
-- **Only Claude Code** defaults strictly to `.claude/skills`.
-- **Conclusion**: Placing skills in `.agents/skills` and creating a symlink in `~/.claude/skills` instantly enables 100% cross-agent coverage on a machine.
+### Multi-Agent Ecosystem Hub Topology
+- **OpenAI Codex & OpenCode**: Natively discover global skills in `~/.agents/skills`.
+- **Google Antigravity (`agy`)**: Natively discovers project skills in `<repo>/.agents/skills`, and user-shared global skills in `~/.gemini/skills/`.
+- **Anthropic Claude Code**: Strictly discovers skills in `~/.claude/skills/`.
+- **Conclusion**: Placing skills in `~/.agents/skills` as the canonical base and providing dedicated symlinks in `~/.claude/skills` and `~/.gemini/skills` guarantees 100% cross-agent coverage across all 4 platforms on a machine.
 
 ---
 

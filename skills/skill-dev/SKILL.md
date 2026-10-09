@@ -39,8 +39,8 @@ Whenever a user prompt mentions skill creation or editing, **always execute via 
    Skill names must match `^[a-z0-9-]+$`, have no leading/trailing hyphens or double hyphens (`--`), be <= 64 characters, and **match the skill folder name exactly**.
 4. **Zero-Dependency Tooling**:
    All companion scripts in `scripts/` must be self-contained and run on standard Python 3 or POSIX shell without requiring `pip install` or external runtimes.
-5. **Single Canonical Installation**:
-   Install to `~/.agents/skills/<name>` as the shared base (which Codex, AGY, and OpenCode discover natively), and provision a symlink (or copy) for Claude Code (`~/.claude/skills/<name>`).
+5. **Multi-Agent Installation & Dedicated Adapters**:
+   Install to `~/.agents/skills/<name>` as the shared canonical base (discovered natively by Codex and OpenCode), and automatically provision dedicated adapters for Claude Code (`~/.claude/skills/<name>`) and Google Antigravity (`~/.gemini/skills/<name>`).
 
 ---
 
@@ -115,7 +115,7 @@ Consult the evaluation guide: [eval-guide.md](references/eval-guide.md).
 Deploy the validated skill to your live agent environment:
 
 ```bash
-# Standard install (canonical ~/.agents/skills + Claude symlink)
+# Standard install (canonical ~/.agents/skills + Claude & Gemini/AGY adapters)
 python3 scripts/install.py <path/to/skill-folder>
 
 # Check wiring status across all agents
@@ -133,8 +133,8 @@ Consult the installation guide: [installation-guide.md](references/installation-
 
 | Feature | OpenAI Codex | Anthropic Claude Code | Google Antigravity | OpenCode |
 | :--- | :---: | :---: | :---: | :---: |
-| **Scans `.agents/skills`** | **Native** | Via Symlink | **Native** | **Native** |
-| **Dedicated Path** | `~/.agents/skills/` (shared canonical, no separate dir) | `~/.claude/skills/` | `.agents/skills/` | `.opencode/skills/` |
+| **Scans `.agents/skills`** | **Native** | Via Symlink | **Workspace Only** | **Native** |
+| **Dedicated Path** | `~/.agents/skills/` (shared canonical, no separate dir) | `~/.claude/skills/` | `~/.gemini/skills/` (Shared) | `.opencode/skills/` |
 | **Whitelist Strictness** | Strict (5 keys) | Strict (6 keys) | Tolerant | Tolerant |
 | **Angle Brackets (`< >`)** | **Forbidden** | **Forbidden** | Allowed | Allowed |
 | **Progressive Disclosure** | Supported | Supported | Supported | Supported |
