@@ -124,11 +124,9 @@ export function getActiveLocks(presenceDir = PRESENCE_DIR, adapter = systemAdapt
   const lockMap = new Map();
   const res = adapter.spawn('lsof', ['-F', 'pcfn', ...lockFiles]);
 
-  // lsof exit code 1 indicates no matching open files were found (normal unlocked state)
-  if (!res.ok && res.code === 1) {
-    return { lockMap, state: 'KNOWN_EMPTY', error: null };
-  }
-  if (!res.ok) {
+  // When querying multiple files, lsof exits with code 1 if any specified file is not open.
+  // Open files are still reported on stdout. Only exit codes other than 0 and 1 indicate errors.
+  if (!res.ok && res.code !== 1) {
     return { lockMap, state: 'UNKNOWN_ERROR', error: res.stderr || res.error?.message || `lsof exited with code ${res.code}` };
   }
 
@@ -165,7 +163,11 @@ export function getActiveLocks(presenceDir = PRESENCE_DIR, adapter = systemAdapt
     }
   }
 
-  return { lockMap, state: 'KNOWN_VALUE', error: null };
+  return {
+    lockMap,
+    state: lockMap.size > 0 ? 'KNOWN_VALUE' : 'KNOWN_EMPTY',
+    error: null
+  };
 }
 
 // Get process details and semantic runner classification
@@ -988,7 +990,17 @@ export function main(argv = process.argv.slice(2), adapter = systemAdapter) {
   }
 }
 
-// Direct invocation guard
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+// Direct invocation guard (supports symlinks)
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    const resolvedArgv = fs.realpathSync(path.resolve(process.argv[1]));
+    return fileURLToPath(import.meta.url) === resolvedArgv;
+  } catch {
+    return fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  }
+}
+
+if (isDirectInvocation()) {
   main(process.argv.slice(2), systemAdapter);
 }
