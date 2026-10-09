@@ -1,20 +1,33 @@
 ---
 name: memory-palm
-description: "Personal memory system for persisting and recalling information across conversations. Use this skill whenever the user's intent is to (1) retrieve something from past sessions — whether they ask 'did we ever...', 'what was the X we used', 'look it up in memory/history', or any equivalent in any language; or (2) save/log/record something for future sessions. CRITICAL: invoke this skill BEFORE reading any memory files directly — never bypass it to manually grep or read MEMORY.md / HISTORY files. Two modes: recall mode searches history and synthesizes an answer; save mode digests the session into MEMORY.md / HISTORY. Also triggered silently by system when session ends (mode: auto)."
+description: "External cross-agent Palm Store for recalling and persisting information across conversations. Use this skill whenever the user asks about past sessions, prior decisions, memory, or history, or asks to save, log, record, or remember something for the future. Invoke it before reading or writing Palm Store MEMORY.md or HISTORY files. The configured Palm Store is separate from platform-provided memory systems such as Codex built-in memory. Supports Recall Mode, explicit Save Mode, and host-invoked Automation Mode."
 ---
 
 # memory-palm
 
-Two-layer memory system. Grep to recall. No deps.
+External cross-agent Palm Store. Grep to recall. No deps.
 
 ## Layers
 
 - **MEMORY.md** — stable facts, read on demand
 - **HISTORY-YYYY-MM.md** — monthly append-only log, never injected, grep on demand
 
+## Store Identity and Routing
+
+1. Read `config.md` and resolve `memory_dir` before every recall or write. The resolved directory is the only Palm Store root.
+2. Treat the Palm Store and every host-provided memory system as separate namespaces. A rule that names another store applies to that store; never redirect a Palm Store operation to `~/.codex/memories`, `extensions/ad_hoc/notes`, or another platform store.
+3. Manage only Palm Store files through this skill. Do not modify a host-provided memory store unless the user separately requests that system.
+4. Always obey a higher-priority instruction that explicitly names or forbids the resolved Palm Store operation. Report the exact conflicting instruction and target path, then stop; never substitute another store or claim success.
+
 ## Setup
 
 Read `config.md` (next to this file) for `memory_dir`. If absent or unset, ask: "Where should I store memory files? (default: `~/.agents/memory/`)" — create only after confirmation, never silently.
+
+## Invocation Modes
+
+- **Recall Mode**: use for explicit historical or cross-session retrieval intent.
+- **Save Mode**: use for explicit user intent to persist information.
+- **Automation Mode**: use only when an external automation caller explicitly invokes this skill with `mode=auto` or an equivalent trusted invocation marker. The skill does not install, require, or assume a specific hook. Apply the same Save Mode criteria, skip confirmation prompts, and do nothing when the session is trivial.
 
 ## Save Mode
 
@@ -43,7 +56,7 @@ Digest the current session and persist insights:
 
 4. "Remember this" with no other context → write the pointed-at thing directly into MEMORY.md.
 
-**Auto mode** (triggered by Stop hook, not the user): apply the same criteria, but skip all confirmation prompts — write only when criteria are clearly met, do nothing if the session was trivial.
+5. After every write, reopen the exact target file and verify the intended entry exists. If verification fails, report the target path and failure; never report a successful save without physical file evidence.
 
 ## Recall Mode
 
