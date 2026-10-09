@@ -389,8 +389,17 @@ add_model() {
 
 add_session_id() {
     [ -z "$session_id" ] || [ "$session_id" = "unknown" ] && return
-    if [ -n "$session_name" ]; then
-        append_segment "${session_name}${DIM_STYLE} (${session_id})${DEFAULT_STYLE}"
+    local name="$session_name"
+    if [ -z "$name" ]; then
+        local pbtxt="$HOME/.gemini/antigravity-cli/annotations/${session_id}.pbtxt"
+        if [ -f "$pbtxt" ]; then
+            local fallback_name
+            fallback_name=$(sed -n 's/^title:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$pbtxt" 2>/dev/null | sed 's/\\"/"/g')
+            [ -n "$fallback_name" ] && name="${fallback_name}*"
+        fi
+    fi
+    if [ -n "$name" ]; then
+        append_segment "${name}${DIM_STYLE} (${session_id})${DEFAULT_STYLE}"
     else
         append_segment "${DIM_STYLE}(${session_id})${DEFAULT_STYLE}"
     fi
