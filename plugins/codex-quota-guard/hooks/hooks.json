@@ -1,0 +1,18 @@
+{
+  "description": "Optional early quota boundary check for explicitly activated sessions.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": ".*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/scripts/quota-hook.mjs\"",
+            "timeout": 5,
+            "statusMessage": "Checking quota boundary"
+          }
+        ]
+      }
+    ]
+  }
+}

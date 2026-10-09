@@ -8,7 +8,7 @@ Just as a mechanical governor physically cuts power when an engine over-revs, Ag
 
 Stop treating your LLM as a chatbot. Start managing it like a volatile microkernel process.
 
-Agent Governor does not reinvent the wheel with another agent framework or shell-based orchestration runtime. Claude Code and Codex already provide the tools and execution loop; this project supplies the governing policy through `AGENTS.md`. `install.sh` only deploys that file.
+Agent Governor does not reinvent the wheel with another agent framework or shell-based orchestration runtime. Claude Code and Codex already provide the tools and execution loop; this project supplies governing policy through `AGENTS.md` and reusable capabilities through `skills/`. `install.sh` only deploys `AGENTS.md`.
 
 ## Core Principles
 
@@ -29,8 +29,28 @@ Every rule in `AGENTS.md` is a lesson learned from a real case in day-to-day sof
 - **Supervised Mode by default** — the policy directs the agent to pause at destructive or irreversible actions and wait for your confirmation.
 - **Clarify → Plan → Execute → Verify** pipeline for complex tasks, with a Circuit Breaker that directs autonomous loops to stop after 3 consecutive failures.
 - **`docs/agent/` convention** — AI-generated artifacts stay out of your project root.
+- **Reusable skills** — root `skills/` entries support direct skill installation, while `.agents/plugins/marketplace.json` exposes optional Codex plugin bundles.
 
 Reference configuration: [`AGENTS.md`](AGENTS.md?plain=1). Extended design rationale: [`PRINCIPLES.md`](PRINCIPLES.md).
+
+## Reusable skills and Codex plugins
+
+Install a single skill without platform-specific plugin support:
+
+```bash
+npx skills add gadflysu/agent-governor --skill codex-quota-guard
+```
+
+For a local checkout, replace `gadflysu/agent-governor` with `.`. The canonical source is [`skills/codex-quota-guard/`](skills/codex-quota-guard/).
+
+Codex users who want the plugin bundle, including optional hook integration, can add this repository as a marketplace and install the plugin:
+
+```bash
+codex plugin marketplace add gadflysu/agent-governor
+codex plugin add codex-quota-guard@agent-governor
+```
+
+The plugin contains a generated mirror of the canonical skill because Codex requires plugin skills to remain inside the plugin archive. Repository verification rejects any drift between the two copies. Choose either skill-only or plugin installation for Codex to avoid surfacing duplicate skill definitions. The root `install.sh` remains limited to `AGENTS.md` deployment.
 
 ## Installation
 

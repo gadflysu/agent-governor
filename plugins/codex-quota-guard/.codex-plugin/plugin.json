@@ -1,0 +1,24 @@
+{
+  "name": "codex-quota-guard",
+  "version": "0.1.0",
+  "description": "Dependency-free quota boundary guidance for Codex work.",
+  "author": {
+    "name": "Codex Quota Guard contributors"
+  },
+  "license": "MIT",
+  "keywords": [
+    "quota",
+    "codex",
+    "workflow-safety"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Codex Quota Guard",
+    "shortDescription": "Bound Codex work to a safe quota reserve.",
+    "longDescription": "Codex Quota Guard monitors quota boundaries and describes safe stop, resume, and wait behavior without requiring hooks or extra dependencies.",
+    "developerName": "Codex Quota Guard contributors",
+    "category": "Productivity",
+    "capabilities": [],
+    "defaultPrompt": "Set a safe quota boundary for this work."
+  }
+}

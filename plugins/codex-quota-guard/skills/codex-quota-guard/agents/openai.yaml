@@ -1,0 +1,4 @@
+interface:
+  display_name: "Codex Quota Guard"
+  short_description: "Guard Codex work from quota exhaustion"
+  default_prompt: "Apply a 3% remaining quota boundary to this work."

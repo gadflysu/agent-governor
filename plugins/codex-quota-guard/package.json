@@ -1,0 +1,10 @@
+{
+  "name": "codex-quota-guard",
+  "version": "0.1.0",
+  "description": "Dependency-free Codex quota boundary skill and plugin.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node ../../scripts/verify-codex-quota-guard-sync.mjs && node --test"
+  }
+}
