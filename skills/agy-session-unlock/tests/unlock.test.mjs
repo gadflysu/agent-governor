@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
 import {
   assessSafety,
   checkParentLiveness,
@@ -267,4 +271,119 @@ test('Defect 8: Bounded timeout validation and failure exit code', () => {
   });
   cmdUnlock('valid-session', { timeout: 'not-a-number' }, mockNaNTimeout);
   assert.equal(mockNaNTimeout._state.exitCode, 1);
+});
+
+test('Defect 9: lsof exit code 1 with stdout parses active locks and does not falsely claim UNLOCKED', () => {
+  const mock = createMockAdapter({
+    fs: {
+      existsSync: () => true,
+      readdirSync: () => ['test-session.lock', 'unlocked-session.lock']
+    },
+    spawn: (cmd) => {
+      if (cmd === 'lsof') {
+        // When multiple files are queried and only some are open, lsof returns exit code 1
+        return { ok: false, code: 1, stdout: 'p9999\nctest\nf12\nntest-session.lock', stderr: '' };
+      }
+      return { ok: true, code: 0, stdout: '', stderr: '' };
+    }
+  });
+
+  const res = getActiveLocks('/presence', mock);
+  assert.equal(res.state, 'KNOWN_VALUE');
+  assert.equal(res.lockMap.size, 1);
+  const holders = res.lockMap.get('/presence/test-session.lock');
+  assert.ok(holders);
+  assert.equal(holders[0].pid, 9999);
+});
+
+test('Defect 10: Direct invocation guard executes main when invoked via symlink', () => {
+  const scriptReal = path.resolve('skills/agy-session-unlock/scripts/unlock.mjs');
+  const tempSymlink = path.join(os.tmpdir(), `test-symlink-unlock-${Date.now()}.mjs`);
+  try {
+    fs.symlinkSync(scriptReal, tempSymlink);
+    const res = spawnSync(process.execPath, [tempSymlink, '--help'], { encoding: 'utf8' });
+    assert.equal(res.status, 0);
+    assert.ok(res.stdout.includes('agy-session-unlock - Safe inspection, planning'));
+  } finally {
+    try { fs.unlinkSync(tempSymlink); } catch {}
+  }
+});
+
+test('Defect 11: getProcessInfo parses single-digit and double-digit day lstart without failure', () => {
+  const mockSingleDigit = createMockAdapter({
+    spawn: (cmd) => {
+      if (cmd === 'ps') {
+        return { ok: true, code: 0, stdout: '1234 1 1234 1234 ttys001 Ss Fri  9 Oct 09:43:33 2026 agy', stderr: '' };
+      }
+      return { ok: true, code: 0, stdout: '', stderr: '' };
+    }
+  });
+  const info1 = getProcessInfo(1234, new Map(), mockSingleDigit);
+  assert.equal(info1.exists, true);
+  assert.equal(info1.pid, 1234);
+  assert.equal(info1.startTime, 'Fri  9 Oct 09:43:33 2026');
+
+  const mockDoubleDigit = createMockAdapter({
+    spawn: (cmd) => {
+      if (cmd === 'ps') {
+        return { ok: true, code: 0, stdout: '1234 1 1234 1234 ttys001 Ss Fri 19 Oct 09:43:33 2026 agy', stderr: '' };
+      }
+      return { ok: true, code: 0, stdout: '', stderr: '' };
+    }
+  });
+  const info2 = getProcessInfo(1234, new Map(), mockDoubleDigit);
+  assert.equal(info2.exists, true);
+  assert.equal(info2.pid, 1234);
+  assert.equal(info2.startTime, 'Fri 19 Oct 09:43:33 2026');
+});
+
+test('Defect 12: cmdInspect accurately reports LOCKED when lock holder is found', () => {
+  const sampleTranscript = JSON.stringify({ type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-10-09T09:00:00.000Z' });
+  const mock = createMockAdapter({
+    fs: {
+      existsSync: () => true,
+      readdirSync: () => ['test-session.lock'],
+      statSync: () => ({ size: Buffer.byteLength(sampleTranscript) }),
+      openSync: () => 1,
+      readSync: (fd, buf) => {
+        buf.write(sampleTranscript);
+        return Buffer.byteLength(sampleTranscript);
+      },
+      closeSync: () => {}
+    },
+    now: () => new Date('2026-10-09T09:10:00.000Z').getTime(),
+    spawn: (cmd) => {
+      if (cmd === 'lsof') {
+        const expectedLockPath = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'presence', 'test-session.lock');
+        return { ok: false, code: 1, stdout: `p6207\ncagy\nf115\nn${expectedLockPath}`, stderr: '' };
+      }
+      if (cmd === 'ps') {
+        return { ok: true, code: 0, stdout: '6207 1 6207 6207 ttys022 Ss Fri  9 Oct 09:43:33 2026 agy', stderr: '' };
+      }
+      return { ok: true, code: 0, stdout: '', stderr: '' };
+    }
+  });
+
+  cmdInspect('test-session', {}, mock);
+  assert.ok(mock._state.logs.some(l => l.includes('Lock Status: LOCKED (Held by PID 6207)')));
+  assert.ok(!mock._state.logs.some(l => l.includes('Lock Status: UNLOCKED')));
+});
+
+test('Defect 13: getActiveLocks returns KNOWN_EMPTY when lsof stdout is empty on code 1', () => {
+  const mock = createMockAdapter({
+    fs: {
+      existsSync: () => true,
+      readdirSync: () => ['test-session.lock']
+    },
+    spawn: (cmd) => {
+      if (cmd === 'lsof') {
+        return { ok: false, code: 1, stdout: '', stderr: '' };
+      }
+      return { ok: true, code: 0, stdout: '', stderr: '' };
+    }
+  });
+
+  const res = getActiveLocks('/presence', mock);
+  assert.equal(res.state, 'KNOWN_EMPTY');
+  assert.equal(res.lockMap.size, 0);
 });
