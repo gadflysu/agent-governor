@@ -84,6 +84,9 @@ Evaluate the `Safety Status` reported by `inspect`:
   - The holding process is managed by the Antigravity Desktop / IDE application.
   - Terminating it directly may abruptly close workspace editor tabs.
   - **Required Action**: Ask the user to close the corresponding workspace tab in the IDE, or request explicit confirmation before signaling.
+- **`UNKNOWN_STATE` (Fail-Closed)**:
+  - Observation failed (e.g. `ps` permission denied, transcript log corrupted or unreadable, tool execution failure).
+  - **Strict Gate**: Termination is strictly prohibited. `--force` CANNOT override `UNKNOWN_STATE`. Resolve host permissions or restore transcript log before retrying.
 
 ---
 
@@ -110,12 +113,13 @@ node "$HOME/.agents/skills/agy-session-unlock/scripts/unlock.mjs" unlock <sessio
 ```
 
 The script executes the safe escalation ladder:
-1. Re-verifies PID ownership of the presence lock file.
-2. Sends `SIGTERM` (signal 15) to allow `agy` to cleanly flush SQLite transactions and release the file descriptor.
-3. Waits a 3-second grace period for orderly shutdown (verifying process table and filtering zombies).
-4. Cleans up any child helper processes.
-5. If the process is unresponsive and `--force` was passed, escalates to `SIGKILL`.
-6. Verifies via `lsof` that the presence lock is completely released.
+1. **Pre-signal Identity Verification**: Re-queries `lsof` and verifies that the process PID, start time (`lstart`), and binary path still match the target. Any drift halts the operation immediately.
+2. **Fail-Closed Gate**: If state is `UNKNOWN_STATE`, aborts immediately with non-zero exit code (ignoring `--force`).
+3. Sends `SIGTERM` (signal 15) to allow `agy` to cleanly flush SQLite transactions and release the file descriptor.
+4. Waits a bounded grace period (`--timeout <sec>`, default 3s) for orderly shutdown, verifying process table and filtering zombies.
+5. Re-verifies child process identities before sending cleanup `SIGTERM`.
+6. If the verified target process is unresponsive and `--force` was passed, escalates to `SIGKILL` (re-verifying start time first).
+7. Verifies via `lsof` that the presence lock is completely released. If still held, exits with code 1.
 
 ---
 
