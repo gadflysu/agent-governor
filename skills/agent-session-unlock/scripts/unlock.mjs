@@ -926,8 +926,8 @@ export function cmdUnlock(sessionId, options = {}, adapter = systemAdapter) {
   }
 
   const liveProc = getProcessInfo(holder.pid, null, adapter);
-  if (!liveProc.exists || liveProc.startTime !== proc.startTime) {
-    adapter.error(`[ABORTED] Process identity drift detected for PID ${holder.pid}. Start time changed or process died.`);
+  if (!liveProc.exists || liveProc.pid !== holder.pid || liveProc.startTime !== proc.startTime || liveProc.command !== proc.command) {
+    adapter.error(`[ABORTED] Process identity drift detected for PID ${holder.pid}. Start time or command changed, or process died.`);
     adapter.exit(1);
     return;
   }
@@ -989,7 +989,7 @@ export function cmdUnlock(sessionId, options = {}, adapter = systemAdapter) {
   if (isAlive) {
     if (options.force) {
       const killProc = getProcessInfo(holder.pid, null, adapter);
-      if (killProc.exists && killProc.startTime === proc.startTime) {
+      if (killProc.exists && killProc.pid === holder.pid && killProc.startTime === proc.startTime && killProc.command === proc.command) {
         adapter.log(`-> Process did not exit within ${timeoutSec}s. Sending SIGKILL (--force)...`);
         try {
           adapter.kill(holder.pid, 'SIGKILL');

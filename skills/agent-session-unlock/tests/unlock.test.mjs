@@ -483,3 +483,29 @@ for (const agent of ['agy', 'codex']) {
     assert.ok(mock._state.logs.some(line => line.includes('[DRY-RUN]')));
   });
 }
+
+test('Anti-PID-reuse: cmdUnlock aborts if command drifts within the same startTime prior to SIGTERM', () => {
+  let psCallCount = 0;
+  const mock = createLockedSessionAdapter({
+    agent: 'codex',
+    spawn: (cmd, args) => {
+      if (cmd === 'ps' && args[1].startsWith('pid=')) {
+        psCallCount++;
+        const command = psCallCount === 1 ? 'codex' : 'unrelated-process';
+        return {
+          ok: true,
+          code: 0,
+          stdout: `12345 1 12345 12345 ttys001 Ss Fri Oct 9 09:00:00 2026 ${command}`,
+          stderr: ''
+        };
+      }
+      return undefined;
+    }
+  });
+
+  cmdUnlock('test-session', { force: true, agent: 'codex' }, mock);
+
+  assert.equal(mock._state.exitCode, 1);
+  assert.equal(mock._state.killed.length, 0);
+  assert.ok(mock._state.errors.some(e => e.includes('Process identity drift detected')));
+});
