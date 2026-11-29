@@ -269,10 +269,8 @@ export function getActiveLocksForDir(lockDir, adapter = systemAdapter) {
   const lockMap = new Map();
   const res = adapter.spawn('lsof', ['-F', 'pcfn', ...lockFiles]);
 
-  if (!res.ok && res.code === 1) {
-    return { lockMap, state: 'KNOWN_EMPTY', error: null };
-  }
-  if (!res.ok) {
+  // lsof still reports open files when other requested files are not open (code 1).
+  if (!res.ok && res.code !== 1) {
     return { lockMap, state: 'UNKNOWN_ERROR', error: res.stderr || res.error?.message || `lsof exited with code ${res.code}` };
   }
 
@@ -309,7 +307,7 @@ export function getActiveLocksForDir(lockDir, adapter = systemAdapter) {
     }
   }
 
-  return { lockMap, state: 'KNOWN_VALUE', error: null };
+  return { lockMap, state: lockMap.size > 0 ? 'KNOWN_VALUE' : 'KNOWN_EMPTY', error: null };
 }
 
 // Retrieve active locks across both AGY and Codex

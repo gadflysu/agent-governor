@@ -12,7 +12,8 @@ import {
   findCodexRollout,
   cmdUnlock,
   cmdCleanOrphans,
-  cmdInspect
+  cmdInspect,
+  main
 } from '../scripts/unlock.mjs';
 
 function createMockAdapter(overrides = {}) {
@@ -55,6 +56,39 @@ function createMockAdapter(overrides = {}) {
   };
 }
 
+function createLockedSessionAdapter({ agent = 'agy', lockCode = 1, lockOutput = 'p12345\nntest-session.lock', spawn } = {}) {
+  const transcript = JSON.stringify({
+    type: agent === 'agy' ? 'PLANNER_RESPONSE' : 'task_complete',
+    status: 'DONE',
+    created_at: '2026-10-09T09:00:00.000Z',
+    timestamp: '2026-10-09T09:00:00.000Z'
+  });
+  return createMockAdapter({
+    nowTime: Date.parse('2026-10-09T09:10:00.000Z'),
+    fs: {
+      existsSync: () => true,
+      readdirSync: (dir) => dir.includes('sessions')
+        ? ['rollout-test-session.jsonl']
+        : ['test-session.lock', 'released-session.lock'],
+      statSync: () => ({ size: Buffer.byteLength(transcript) }),
+      openSync: () => 1,
+      readSync: (_fd, buffer) => buffer.write(transcript),
+      closeSync: () => {}
+    },
+    spawn: (cmd, args) => {
+      const result = spawn?.(cmd, args);
+      if (result !== undefined) return result;
+      if (cmd === 'lsof') {
+        return { ok: lockCode === 0, code: lockCode, stdout: lockOutput, stderr: lockCode > 1 ? 'lsof failed' : '' };
+      }
+      if (cmd === 'ps' && args[1].startsWith('pid=')) {
+        return { ok: true, code: 0, stdout: `12345 1 12345 12345 ttys001 Ss Fri Oct 9 09:00:00 2026 ${agent}`, stderr: '' };
+      }
+      return { ok: true, code: 0, stdout: '', stderr: '' };
+    }
+  });
+}
+
 test('AGY and Codex session platform detection', () => {
   const mock = createMockAdapter({
     fs: {
@@ -69,6 +103,78 @@ test('AGY and Codex session platform detection', () => {
   assert.equal(detectSession('agy-123', { agyPresenceDir: '/presence', codexLockDir: '/locks' }, mock), 'agy');
   assert.equal(detectSession('codex-456', { agyPresenceDir: '/presence', codexLockDir: '/locks' }, mock), 'codex');
 });
+
+test('list reports an active session when lsof also encounters a released lock', () => {
+  const mock = createMockAdapter({
+    fs: {
+      existsSync: (p) => p.includes('presence'),
+      readdirSync: () => ['active-session.lock', 'released-session.lock']
+    },
+    spawn: (cmd) => cmd === 'lsof'
+      ? { ok: false, code: 1, stdout: 'p6207\ncagy\nf115\nnactive-session.lock', stderr: '' }
+      : { ok: true, code: 0, stdout: '', stderr: '' }
+  });
+
+  main(['list', '--agent', 'agy', '--json'], mock);
+
+  const sessions = JSON.parse(mock._state.logs[0]);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].sessionId, 'active-session');
+  assert.equal(sessions[0].pid, 6207);
+});
+
+for (const agent of ['agy', 'codex']) {
+  for (const command of ['list', 'inspect', 'plan', 'unlock']) {
+    test(`${command} retains ${agent} lock ownership from partial lsof results`, () => {
+      const mock = createLockedSessionAdapter({ agent });
+      const argv = command === 'list' ? [command] : [command, 'test-session'];
+      main([...argv, '--agent', agent, '--json', '--dry-run'], mock);
+
+      assert.equal(mock._state.exitCode, null);
+      if (command === 'unlock') {
+        assert.ok(mock._state.logs.some(line => line.includes('[DRY-RUN] Would send SIGTERM to verified PID 12345')));
+        assert.deepEqual(mock._state.killed, []);
+      } else {
+        const report = JSON.parse(mock._state.logs[0]);
+        if (command === 'list') {
+          assert.deepEqual(report.map(({ sessionId, pid }) => ({ sessionId, pid })), [{ sessionId: 'test-session', pid: 12345 }]);
+        } else if (command === 'inspect') {
+          assert.equal(report.isLocked, true);
+          assert.equal(report.holder.pid, 12345);
+        } else {
+          assert.equal(report.targetPid, 12345);
+        }
+      }
+    });
+
+    test(`${command} treats empty lsof code 1 output as unlocked for ${agent}`, () => {
+      const mock = createLockedSessionAdapter({ agent, lockOutput: '' });
+      const argv = command === 'list' ? [command] : [command, 'test-session'];
+      main([...argv, '--agent', agent, '--json'], mock);
+
+      assert.equal(mock._state.exitCode, null);
+      if (command === 'unlock') {
+        assert.ok(mock._state.logs.some(line => line.includes('already unlocked')));
+      } else {
+        const report = JSON.parse(mock._state.logs[0]);
+        if (command === 'list') assert.deepEqual(report, []);
+        else if (command === 'inspect') assert.equal(report.isLocked, false);
+        else assert.equal(report.status, 'UNLOCKED');
+      }
+      assert.deepEqual(mock._state.killed, []);
+    });
+
+    test(`${command} fails closed on lsof errors for ${agent} even with force`, () => {
+      const mock = createLockedSessionAdapter({ agent, lockCode: 2 });
+      const argv = command === 'list' ? [command] : [command, 'test-session'];
+      main([...argv, '--agent', agent, '--json', '--force'], mock);
+
+      assert.equal(mock._state.exitCode, 1);
+      assert.ok(mock._state.errors.some(line => line.includes('lsof failed')));
+      assert.deepEqual(mock._state.killed, []);
+    });
+  }
+}
 
 test('Fail-Closed: ps observation failure returns UNKNOWN_STATE and denies kill on both platforms', () => {
   const procInfo = { exists: null, state: 'UNKNOWN', error: 'ps: Permission denied' };
