@@ -93,7 +93,9 @@ def install_skill(
     # Step 1: Install to .agents/skills (Canonical Base)
     agents_dest = agents_dir / skill_name
     print(f"\n[1/3] Canonical Base (.agents/skills) -> Natively discovered by Codex, OpenCode")
-    if dry_run:
+    if source == agents_dest.resolve():
+        print(f"  Source is already the canonical base; preserving: {agents_dest}")
+    elif dry_run:
         print(f"  [DRY-RUN] Would create {agents_dir} and link/copy {source} -> {agents_dest}")
     else:
         agents_dir.mkdir(parents=True, exist_ok=True)
@@ -102,15 +104,13 @@ def install_skill(
                 agents_dest.unlink()
             else:
                 shutil.rmtree(agents_dest)
-        # In global/project scope, create symlink to source if source is elsewhere; otherwise copy
-        if source != agents_dest:
-            try:
-                agents_dest.symlink_to(source)
-                print(f"  Created symlink: {agents_dest} -> {source}")
-            except Exception as e:
-                # Fallback to copy if symlink is prohibited
-                shutil.copytree(source, agents_dest)
-                print(f"  Copied skill to: {agents_dest}")
+        # Link external sources, falling back to a copy if symlinks are prohibited.
+        try:
+            agents_dest.symlink_to(source)
+            print(f"  Created symlink: {agents_dest} -> {source}")
+        except Exception as e:
+            shutil.copytree(source, agents_dest)
+            print(f"  Copied skill to: {agents_dest}")
 
     # Step 2: Claude Code Adapter (~/.claude/skills)
     print(f"\n[2/3] Claude Code Adapter (.claude/skills)")
