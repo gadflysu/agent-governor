@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -16,8 +16,9 @@ function usage(daily, monthly) {
   };
 }
 
-function fixture() {
+function fixture(t) {
   const root = mkdtempSync('/tmp/statusline-test-');
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, 'home');
   const bin = path.join(root, 'bin');
   const script = path.join(root, 'statusline.sh');
@@ -47,8 +48,8 @@ function fixture() {
   };
 }
 
-test('Apple Bash renders JSON fields across empty optional fields', () => {
-  const f = fixture();
+test('Apple Bash renders JSON fields across empty optional fields', (t) => {
+  const f = fixture(t);
   const result = f.run({
     model: { display_name: 'Test' },
     context_window: { used_percentage: 22.47, context_window_size: 200000 },
@@ -61,8 +62,8 @@ test('Apple Bash renders JSON fields across empty optional fields', () => {
   assert.equal(result.output, `₵ 22% (200k) · Test · ₱ Pro · v1.2.3 · ₴ working · Named session (${f.sessionId})`);
 });
 
-test('Session IDs cannot read titles outside the annotation directory', () => {
-  const f = fixture();
+test('Session IDs cannot read titles outside the annotation directory', (t) => {
+  const f = fixture(t);
   const annotations = path.join(f.home, '.gemini/antigravity-cli/annotations');
   mkdirSync(annotations, { recursive: true });
   writeFileSync(path.join(annotations, '../outside.pbtxt'), 'title: "Private outside title"\n');
@@ -71,8 +72,8 @@ test('Session IDs cannot read titles outside the annotation directory', () => {
   assert.equal(result.stderr, '');
 });
 
-test('Safe session IDs retain annotation fallback and upstream title precedence', () => {
-  const f = fixture();
+test('Safe session IDs retain annotation fallback and upstream title precedence', (t) => {
+  const f = fixture(t);
   const annotations = path.join(f.home, '.gemini/antigravity-cli/annotations');
   mkdirSync(annotations, { recursive: true });
   writeFileSync(path.join(annotations, `${f.sessionId}.pbtxt`), 'title: "Local title"\n');
@@ -80,8 +81,8 @@ test('Safe session IDs retain annotation fallback and upstream title precedence'
   assert.equal(f.run({ conversation_title: 'Upstream title' }).output, `Upstream title (${f.sessionId})`);
 });
 
-test('A fresh HOME can cache successful usage and reuse it without ccusage', () => {
-  const f = fixture();
+test('A fresh HOME can cache successful usage and reuse it without ccusage', (t) => {
+  const f = fixture(t);
   const payload = { cost: { total_cost_usd: 1.25 } };
   const first = f.run(payload, usage(4.5, 12));
   assert.equal(first.stderr, '');
@@ -91,8 +92,8 @@ test('A fresh HOME can cache successful usage and reuse it without ccusage', () 
   assert.equal(cached.output, first.output);
 });
 
-test('A failed usage refresh preserves prior costs and retries successfully', () => {
-  const f = fixture();
+test('A failed usage refresh preserves prior costs and retries successfully', (t) => {
+  const f = fixture(t);
   const payload = { cost: { total_cost_usd: 1.25 } };
   const original = f.run(payload, usage(4.5, 12));
   for (let i = 0; i < 9; i++) assert.equal(f.run(payload).output, original.output);
@@ -104,8 +105,8 @@ test('A failed usage refresh preserves prior costs and retries successfully', ()
   assert.equal(recovered.output, `$ 1.25 ($6.75 today) · (${f.sessionId})`);
 });
 
-test('An initial usage failure degrades quietly and the next invocation can recover', () => {
-  const f = fixture();
+test('An initial usage failure degrades quietly and the next invocation can recover', (t) => {
+  const f = fixture(t);
   const payload = { cost: { total_cost_usd: 1.25 } };
   const failed = f.run(payload);
   assert.equal(failed.stderr, '');
@@ -113,8 +114,8 @@ test('An initial usage failure degrades quietly and the next invocation can reco
   assert.equal(f.run(payload, usage(4.5, 12)).output, `$ 1.25 ($4.50 today) · (${f.sessionId})`);
 });
 
-test('An incomplete usage response cannot replace previously displayed costs', () => {
-  const f = fixture();
+test('An incomplete usage response cannot replace previously displayed costs', (t) => {
+  const f = fixture(t);
   const payload = { cost: { total_cost_usd: 1.25 } };
   const original = f.run(payload, usage(4.5, 12));
   for (let i = 0; i < 9; i++) f.run(payload);
@@ -123,8 +124,22 @@ test('An incomplete usage response cannot replace previously displayed costs', (
   assert.equal(malformed.output, original.output);
 });
 
-test('Git merge state is displayed when invoked outside the payload repository', () => {
-  const f = fixture();
+test('A stale previous-day cache is not displayed as today when refresh fails', (t) => {
+  const f = fixture(t);
+  const cacheDir = path.join(f.home, '.cache');
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(path.join(cacheDir, 'ccusage'), '2000-01-01\n946684800\n4.50\n12.00\n0\nlive\n');
+  const payload = { cost: { total_cost_usd: 1.25 } };
+  const failed = f.run(payload, { ...usage(99, 99), CCUSAGE_STATUS: '1' });
+  assert.equal(failed.stderr, '');
+  assert.equal(failed.output, `$ 1.25 · (${f.sessionId})`);
+  const recovered = f.run(payload, usage(6.75, 15));
+  assert.equal(recovered.stderr, '');
+  assert.equal(recovered.output, `$ 1.25 ($6.75 today) · (${f.sessionId})`);
+});
+
+test('Git merge state is displayed when invoked outside the payload repository', (t) => {
+  const f = fixture(t);
   const repo = path.join(f.root, 'project');
   mkdirSync(repo);
   const git = (args, expectedStatus = 0) => {

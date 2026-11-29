@@ -21,11 +21,13 @@ session_id=$(echo "$input" | jq -r '.session_id // "unknown"')
 # Keep the original display ID, but accept only filename-safe IDs for file access.
 session_file_id=""
 case "$session_id" in
-    ""|*[!a-zA-Z0-9_-]*) ;;
+    ""|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]*) ;;
     *) session_file_id="$session_id" ;;
 esac
 if [ -n "$session_file_id" ]; then
-    printf '%s\n' "$input" > "${TMPDIR:-/tmp}/statusline_${session_file_id}.json"
+    _tmp_dir="${TMPDIR:-/tmp}"
+    _tmp_dir="${_tmp_dir%/}"
+    printf '%s\n' "$input" > "${_tmp_dir:-/tmp}/statusline_${session_file_id}.json"
 fi
 
 _fields=()
@@ -149,11 +151,11 @@ load_cost_cache() {
             read -r fresh_cost fresh_mtd < <(echo "$fresh_json" | python3 -c "
 import sys, json
 data = json.load(sys.stdin)
-today = '$(date +%Y-%m-%d)'
+today = sys.argv[1]
 daily = next((d['totalCost'] for d in data['daily'] if d['date'] == today), 0)
 mtd = data['totals']['totalCost']
 print(f'{daily:.2f} {mtd:.2f}')
-" 2>/dev/null)
+" "$today" 2>/dev/null)
         fi
         if [ -n "$fresh_cost" ] && [ -n "$fresh_mtd" ]; then
             mkdir -p "$HOME/.cache"
@@ -163,7 +165,7 @@ print(f'{daily:.2f} {mtd:.2f}')
         fi
     fi
 
-    [ -n "$cached_cost" ] && [ -n "$cached_mtd" ] || return
+    [ "$cache_date" = "$today" ] && [ -n "$cached_cost" ] && [ -n "$cached_mtd" ] || return
     printf "%s\n%s\n%s\n%s\n%s\n%s\n" "$cache_date" "${cache_ts:-$now}" "$cached_cost" "$cached_mtd" "$call_count" "cache" > "$cache_file"
     _g_daily_cost="$cached_cost" _g_mtd_cost="$cached_mtd" _g_cost_source="cache"
 }
