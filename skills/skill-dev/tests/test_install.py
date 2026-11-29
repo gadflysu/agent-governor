@@ -182,6 +182,39 @@ class InstallSkillTests(unittest.TestCase):
         with mock.patch.object(self, "root", self.root):
             self.assert_adapters("global", "copy", expected)
 
+    def test_unwritable_canonical_base_falls_back_to_partial_adapters(self):
+        source = self.make_skill(self.root / "repo")
+        expected = self.snapshot(source)
+        orig_mkdir = Path.mkdir
+
+        def blocked_agents_mkdir(path_self, *args, **kwargs):
+            if ".agents" in path_self.parts:
+                raise PermissionError("read-only sandbox")
+            return orig_mkdir(path_self, *args, **kwargs)
+
+        out = io.StringIO()
+        with mock.patch.object(Path, "mkdir", autospec=True, side_effect=blocked_agents_mkdir):
+            with contextlib.redirect_stdout(out):
+                ok = installer.install_skill(str(source), scope="global")
+
+        self.assertTrue(ok)
+        self.assertIn("PARTIAL:", out.getvalue())
+        self.assertFalse((self.root / ".agents" / "skills" / source.name).exists())
+        for adapter_root in (".claude", ".gemini"):
+            adapter = self.root / adapter_root / "skills" / source.name
+            self.assertTrue(adapter.is_symlink())
+            self.assertEqual(adapter.resolve(), source)
+            self.assertEqual(self.snapshot(adapter), expected)
+
+    def test_all_destinations_unwritable_returns_false(self):
+        source = self.make_skill(self.root / "repo")
+        with mock.patch.object(Path, "mkdir", side_effect=PermissionError("read-only")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ok = installer.install_skill(str(source), scope="global")
+        self.assertFalse(ok)
+        self.assertIn("FAILED:", out.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

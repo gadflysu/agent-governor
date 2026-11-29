@@ -68,35 +68,40 @@ def _provision_adapter(
     agents_dest: Path,
     mode: str,
     dry_run: bool,
-):
+) -> bool:
     """Provision a platform adapter directory, preserving an in-place source directory."""
     if not dest.is_symlink() and source == dest.resolve():
         print(f"  Source is already the {label} adapter; preserving: {dest}")
-        return
+        return True
     if dry_run:
         print(f"  [DRY-RUN] Would provision {dest} via mode '{mode}' pointing to {agents_dest}")
-        return
+        return True
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    if dest.exists() or dest.is_symlink():
-        if dest.is_symlink():
-            dest.unlink()
-        else:
-            shutil.rmtree(dest)
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        if dest.exists() or dest.is_symlink():
+            if dest.is_symlink():
+                dest.unlink()
+            else:
+                shutil.rmtree(dest)
 
-    if mode == "symlink":
-        target = agents_dest if agents_dest.exists() else source
-        try:
-            dest.symlink_to(target)
-            print(f"  Created {label} symlink: {dest} -> {target}")
-            return
-        except Exception as e:
-            shutil.copytree(source, dest)
-            print(f"  Symlink failed ({e}), copied skill to: {dest}")
-            return
+        if mode == "symlink":
+            target = agents_dest if agents_dest.exists() else source
+            try:
+                dest.symlink_to(target)
+                print(f"  Created {label} symlink: {dest} -> {target}")
+                return True
+            except OSError as e:
+                shutil.copytree(source, dest)
+                print(f"  Symlink failed ({e}), copied skill to: {dest}")
+                return True
 
-    shutil.copytree(source, dest)
-    print(f"  Copied standalone copy to: {dest}")
+        shutil.copytree(source, dest)
+        print(f"  Copied standalone copy to: {dest}")
+        return True
+    except (OSError, shutil.Error) as e:
+        print(f"  WARNING: {label} adapter failed ({e})")
+        return False
 
 
 def install_skill(
@@ -131,41 +136,72 @@ def install_skill(
 
     # Step 1: Install to .agents/skills (Canonical Base)
     agents_dest = agents_dir / skill_name
+    canonical_ok = True
     print(f"\n[1/3] Canonical Base (.agents/skills) -> Natively discovered by Codex, OpenCode")
     if source == agents_dest.resolve():
         print(f"  Source is already the canonical base; preserving: {agents_dest}")
     elif dry_run:
         print(f"  [DRY-RUN] Would create {agents_dir} and link/copy {source} -> {agents_dest}")
     else:
-        agents_dir.mkdir(parents=True, exist_ok=True)
-        if agents_dest.exists() or agents_dest.is_symlink():
-            if agents_dest.is_symlink():
-                agents_dest.unlink()
-            else:
-                shutil.rmtree(agents_dest)
-        # Link external sources, falling back to a copy if symlinks are prohibited.
         try:
-            agents_dest.symlink_to(source)
-            print(f"  Created symlink: {agents_dest} -> {source}")
-        except Exception as e:
-            shutil.copytree(source, agents_dest)
-            print(f"  Copied skill to: {agents_dest}")
+            agents_dir.mkdir(parents=True, exist_ok=True)
+            if agents_dest.exists() or agents_dest.is_symlink():
+                if agents_dest.is_symlink():
+                    agents_dest.unlink()
+                else:
+                    shutil.rmtree(agents_dest)
+            # Link external sources, falling back to a copy if symlinks are prohibited.
+            try:
+                agents_dest.symlink_to(source)
+                print(f"  Created symlink: {agents_dest} -> {source}")
+            except OSError:
+                # Fallback to copy if symlink is prohibited (e.g. filesystem without symlinks)
+                shutil.copytree(source, agents_dest)
+                print(f"  Copied skill to: {agents_dest}")
+        except (OSError, shutil.Error) as e:
+            # Destination directory unwritable (sandbox/permissions): skip instead of crashing.
+            canonical_ok = False
+            print(f"  WARNING: canonical base unavailable, skipped ({e})")
+            print("           Adapters below will point directly at the source directory.")
+            print("           Codex/OpenCode global discovery needs a writable ~/.agents/skills.")
+            if agents_dest.exists() and not agents_dest.is_symlink() and agents_dest.resolve() != source:
+                shutil.rmtree(agents_dest, ignore_errors=True)  # clean up any partial copy
 
     # Step 2: Claude Code Adapter (~/.claude/skills)
     print(f"\n[2/3] Claude Code Adapter (.claude/skills)")
     claude_dest = claude_dir / skill_name
-    _provision_adapter("Claude", source, claude_dir, claude_dest, agents_dest, claude_mode, dry_run)
+    claude_ok = _provision_adapter(
+        "Claude", source, claude_dir, claude_dest, agents_dest, claude_mode, dry_run
+    )
 
     # Step 3: Antigravity Shared Adapter (~/.gemini/skills)
     print(f"\n[3/3] Antigravity Shared Adapter (.gemini/skills)")
     gemini_dest = gemini_dir / skill_name
     if gemini_dir == agents_dir:
         print(f"  Project scope: Antigravity discovers .agents/skills natively (already provisioned in [1/3]).")
+        gemini_ok = canonical_ok
     else:
-        _provision_adapter("Antigravity", source, gemini_dir, gemini_dest, agents_dest, gemini_mode, dry_run)
+        gemini_ok = _provision_adapter(
+            "Antigravity", source, gemini_dir, gemini_dest, agents_dest, gemini_mode, dry_run
+        )
 
-    print(f"\nSUCCESS: Skill '{skill_name}' successfully installed and ready for all 4 agents!\n")
-    return True
+    failed = [
+        name
+        for name, ok in (
+            ("canonical base", canonical_ok),
+            ("claude adapter", claude_ok),
+            ("gemini adapter", gemini_ok),
+        )
+        if not ok
+    ]
+    if not failed:
+        print(f"\nSUCCESS: Skill '{skill_name}' successfully installed and ready for all 4 agents!\n")
+        return True
+    if canonical_ok or claude_ok or gemini_ok:
+        print(f"\nPARTIAL: Skill '{skill_name}' installed, but skipped: {', '.join(failed)}.\n")
+        return True
+    print(f"\nFAILED: Skill '{skill_name}' could not be installed anywhere.\n")
+    return False
 
 
 def uninstall_skill(skill_name: str, scope: str = "global", dry_run: bool = False):
