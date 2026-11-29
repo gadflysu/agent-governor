@@ -1178,6 +1178,15 @@ export function main(argv = process.argv.slice(2), adapter = systemAdapter) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+function isDirectInvocation() {
+  if (!process.argv[1]) return false;
+  try {
+    return fileURLToPath(import.meta.url) === fs.realpathSync(path.resolve(process.argv[1]));
+  } catch {
+    return fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+  }
+}
+
+if (isDirectInvocation()) {
   main(process.argv.slice(2), systemAdapter);
 }

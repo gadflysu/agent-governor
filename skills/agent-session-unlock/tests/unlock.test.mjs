@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import {
   assessSafety,
   checkParentLiveness,
@@ -285,4 +288,51 @@ test('Session ID injection validation', () => {
   cmdInspect('bad;id', {}, mock);
   assert.equal(mock._state.exitCode, 1);
   assert.ok(mock._state.errors.some(e => e.includes('Invalid session ID format')));
+});
+
+test('CLI prints help when invoked through a symlink', (t) => {
+  const tempDir = fs.mkdtempSync(new URL('./entrypoint-', import.meta.url));
+  const symlink = path.join(tempDir, 'unlock.mjs');
+  t.after(() => {
+    fs.unlinkSync(symlink);
+    fs.rmdirSync(tempDir);
+  });
+  fs.symlinkSync(fileURLToPath(new URL('../scripts/unlock.mjs', import.meta.url)), symlink);
+
+  const result = spawnSync(process.execPath, [symlink, '--help'], { encoding: 'utf8' });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /agent-session-unlock - Safe inspection, planning/);
+});
+
+test('CLI prints help through an installation-style skill directory symlink', (t) => {
+  const tempDir = fs.mkdtempSync(new URL('./installation-', import.meta.url));
+  const symlink = path.join(tempDir, 'agent-session-unlock');
+  t.after(() => {
+    fs.unlinkSync(symlink);
+    fs.rmdirSync(tempDir);
+  });
+  fs.symlinkSync(fileURLToPath(new URL('../', import.meta.url)), symlink, 'dir');
+
+  const result = spawnSync(process.execPath, [path.join(symlink, 'scripts', 'unlock.mjs'), '--help'], { encoding: 'utf8' });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /agent-session-unlock - Safe inspection, planning/);
+});
+
+test('CLI prints help through a relative direct entrypoint', () => {
+  const skillDir = fileURLToPath(new URL('../', import.meta.url));
+  const result = spawnSync(process.execPath, ['scripts/unlock.mjs', '--help'], { cwd: skillDir, encoding: 'utf8' });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /agent-session-unlock - Safe inspection, planning/);
+});
+
+test('importing the CLI does not dispatch commands', () => {
+  const moduleUrl = new URL('../scripts/unlock.mjs', import.meta.url).href;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(moduleUrl)})`], { encoding: 'utf8' });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, '');
 });
