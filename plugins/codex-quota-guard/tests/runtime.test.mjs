@@ -307,14 +307,41 @@ test("a stale exhausted result uses short bounded requery instead of another ful
   assert.deepEqual(sleeps, [100, 5]);
 });
 
-test("waiter ownership tokens prevent an old owner from clearing its replacement", async () => {
+test("a live waiter retains ownership across long reset waits", async (t) => {
+  for (const elapsed of [6 * 60_000, 5 * 60 * 60_000, 7 * 24 * 60 * 60_000]) {
+    await t.test(`after ${elapsed} ms`, async () => {
+      const root = await fs.mkdtemp(join(tmpdir(), "quota-guard-live-waiter-"));
+      try {
+        const store = new AtomicStateStore(join(root, "state.json"));
+        const lock = () => new GuardLock(join(root, "lock"));
+        const observation = normalizeQuota(payload(98), { now: 0 });
+        const first = await claimWaiter({ store, lock: lock(), observation, clock: () => 100 });
+        assert.equal(first.winner, true);
+        const original = await store.read();
+        const contender = await claimWaiter({ store, lock: lock(), observation, clock: () => 100 + elapsed });
+        assert.equal(contender.winner, false);
+        assert.deepEqual(await store.read(), original);
+        assert.equal(await clearWaiter({ store, lock: lock(), ownershipToken: first.ownershipToken }), true);
+        assert.equal((await store.read()).waiter, null);
+      } finally { await fs.rm(root, { recursive: true, force: true }); }
+    });
+  }
+});
+
+test("waiter ownership tokens prevent an exited owner from clearing its replacement", async () => {
   const root = await fs.mkdtemp(join(tmpdir(), "quota-guard-waiter-token-"));
   try {
     const store = new AtomicStateStore(join(root, "state.json"));
     const lock = () => new GuardLock(join(root, "lock"));
     const observation = normalizeQuota(payload(98), { now: 0 });
     const first = await claimWaiter({ store, lock: lock(), observation, clock: () => 100 });
-    const replacement = await claimWaiter({ store, lock: lock(), observation, clock: () => 100 + 6 * 60_000, staleWaiterMs: 1 });
+    const exitedPid = await new Promise((resolve, reject) => {
+      const child = spawnChild(process.execPath, ["-e", ""], { stdio: "ignore" });
+      child.once("error", reject);
+      child.once("close", () => resolve(child.pid));
+    });
+    await store.write({ ...first.state, waiter: { ...first.state.waiter, pid: exitedPid } });
+    const replacement = await claimWaiter({ store, lock: lock(), observation, clock: () => 101 });
     assert.equal(first.winner, true);
     assert.equal(replacement.winner, true);
     assert.notEqual(first.ownershipToken, replacement.ownershipToken);

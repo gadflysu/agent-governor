@@ -597,10 +597,8 @@ export async function claimWaiter(options = {}) {
       && clock() - Number(current.triggeredAt) <= (options.staleStateMs ?? DEFAULT_STALE_LOCK_MS);
     if (!currentFresh && !options.observation) return { winner: false, state: current };
     const base = currentFresh ? current : { ...(current ?? {}), active: true, kind: "boundary", triggeredAt: clock(), finishedAt: null, diagnostics: options.observation?.diagnostics ?? ["QUOTA_UNKNOWN"], observation: options.observation };
-    if (base.waiter) {
-      const waiterAge = clock() - Number(base.waiter.claimedAt);
-      if (pidIsAlive(base.waiter.pid) && waiterAge <= (options.staleWaiterMs ?? DEFAULT_STALE_LOCK_MS)) return { winner: false, state: base };
-    }
+    // Reset waits can span hours or days; a live owner must not expire by age.
+    if (base.waiter && pidIsAlive(base.waiter.pid)) return { winner: false, state: base };
     const ownershipToken = randomUUID();
     const state = { ...base, waiter: { pid: process.pid, claimedAt: clock(), ownershipToken } };
     await store.write(state);
