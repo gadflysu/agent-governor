@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+const source = fileURLToPath(new URL('../statusline.sh', import.meta.url));
+const ansi = /\x1b\[[0-9;]*m/g;
+
+function fixture() {
+  const root = mkdtempSync('/tmp/statusline-test-');
+  const home = path.join(root, 'home');
+  const bin = path.join(root, 'bin');
+  const script = path.join(root, 'statusline.sh');
+  mkdirSync(home);
+  mkdirSync(bin);
+  copyFileSync(source, script);
+  writeFileSync(path.join(bin, 'npx'), '#!/bin/bash\nprintf "%s" "$CCUSAGE_JSON"\nexit "${CCUSAGE_STATUS:-1}"\n', { mode: 0o755 });
+  const env = { ...process.env, HOME: home, TMPDIR: root, PATH: `${bin}:${process.env.PATH}`, LC_ALL: 'C' };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('GIT_') || ['BASH_ENV', 'ENV', 'SHELLOPTS', 'BASHOPTS'].includes(key)) delete env[key];
+  }
+  const sessionId = path.basename(root);
+  return {
+    root, home, env, sessionId,
+    run(payload = {}, overrides = {}) {
+      const result = spawnSync('/bin/bash', [script, '--no-stack-with-default'], {
+        cwd: root,
+        env: { ...env, ...overrides },
+        input: JSON.stringify({ session_id: sessionId, ...payload }),
+        encoding: 'utf8',
+        timeout: 15000,
+      });
+      assert.ifError(result.error);
+      assert.equal(result.status, 0, result.stderr);
+      return { output: result.stdout.replace(ansi, '').trim(), stderr: result.stderr };
+    },
+  };
+}
+
+test('Apple Bash renders JSON fields across empty optional fields', () => {
+  const f = fixture();
+  const result = f.run({
+    model: { display_name: 'Test' },
+    context_window: { used_percentage: 22.47, context_window_size: 200000 },
+    version: '1.2.3',
+    agent_state: 'working',
+    plan_tier: 'Pro',
+    session_name: 'Named session',
+  });
+  assert.equal(result.stderr, '');
+  assert.equal(result.output, `₵ 22% (200k) · Test · ₱ Pro · v1.2.3 · ₴ working · Named session (${f.sessionId})`);
+});

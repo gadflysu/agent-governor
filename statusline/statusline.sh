@@ -20,7 +20,10 @@ input=$(cat)
 session_id=$(echo "$input" | jq -r '.session_id // "unknown"')
 echo "$input" > "/tmp/statusline_${session_id}.json"
 
-mapfile -t _fields < <(echo "$input" | jq -r '
+_fields=()
+while IFS= read -r _field; do
+    _fields+=("$_field")
+done < <(echo "$input" | jq -r '
     .model.display_name // "",
     .model.id // "",
     (.context_window.used_percentage // "" | tostring),
