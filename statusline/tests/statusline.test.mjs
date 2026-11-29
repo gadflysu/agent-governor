@@ -52,3 +52,22 @@ test('Apple Bash renders JSON fields across empty optional fields', () => {
   assert.equal(result.stderr, '');
   assert.equal(result.output, `₵ 22% (200k) · Test · ₱ Pro · v1.2.3 · ₴ working · Named session (${f.sessionId})`);
 });
+
+test('Session IDs cannot read titles outside the annotation directory', () => {
+  const f = fixture();
+  const annotations = path.join(f.home, '.gemini/antigravity-cli/annotations');
+  mkdirSync(annotations, { recursive: true });
+  writeFileSync(path.join(annotations, '../outside.pbtxt'), 'title: "Private outside title"\n');
+  const result = f.run({ session_id: '../outside' });
+  assert.equal(result.output, '(../outside)');
+  assert.equal(result.stderr, '');
+});
+
+test('Safe session IDs retain annotation fallback and upstream title precedence', () => {
+  const f = fixture();
+  const annotations = path.join(f.home, '.gemini/antigravity-cli/annotations');
+  mkdirSync(annotations, { recursive: true });
+  writeFileSync(path.join(annotations, `${f.sessionId}.pbtxt`), 'title: "Local title"\n');
+  assert.equal(f.run().output, `Local title* (${f.sessionId})`);
+  assert.equal(f.run({ conversation_title: 'Upstream title' }).output, `Upstream title (${f.sessionId})`);
+});

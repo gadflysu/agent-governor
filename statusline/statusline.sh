@@ -18,7 +18,15 @@ input=$(cat)
 
 # Batch-extract all fields in one jq call
 session_id=$(echo "$input" | jq -r '.session_id // "unknown"')
-echo "$input" > "/tmp/statusline_${session_id}.json"
+# Keep the original display ID, but accept only filename-safe IDs for file access.
+session_file_id=""
+case "$session_id" in
+    ""|*[!a-zA-Z0-9_-]*) ;;
+    *) session_file_id="$session_id" ;;
+esac
+if [ -n "$session_file_id" ]; then
+    printf '%s\n' "$input" > "${TMPDIR:-/tmp}/statusline_${session_file_id}.json"
+fi
 
 _fields=()
 while IFS= read -r _field; do
@@ -393,8 +401,8 @@ add_model() {
 add_session_id() {
     [ -z "$session_id" ] || [ "$session_id" = "unknown" ] && return
     local name="$session_name"
-    if [ -z "$name" ]; then
-        local pbtxt="$HOME/.gemini/antigravity-cli/annotations/${session_id}.pbtxt"
+    if [ -z "$name" ] && [ -n "$session_file_id" ]; then
+        local pbtxt="$HOME/.gemini/antigravity-cli/annotations/${session_file_id}.pbtxt"
         if [ -f "$pbtxt" ]; then
             local fallback_name
             fallback_name=$(sed -n 's/^title:[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$pbtxt" 2>/dev/null | sed 's/\\"/"/g')
