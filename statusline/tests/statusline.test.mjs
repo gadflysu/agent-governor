@@ -8,6 +8,14 @@ import { spawnSync } from 'node:child_process';
 const source = fileURLToPath(new URL('../statusline.sh', import.meta.url));
 const ansi = /\x1b\[[0-9;]*m/g;
 
+function usage(daily, monthly) {
+  const today = spawnSync('date', ['+%Y-%m-%d'], { encoding: 'utf8' }).stdout.trim();
+  return {
+    CCUSAGE_STATUS: '0',
+    CCUSAGE_JSON: JSON.stringify({ daily: [{ date: today, totalCost: daily }], totals: { totalCost: monthly } }),
+  };
+}
+
 function fixture() {
   const root = mkdtempSync('/tmp/statusline-test-');
   const home = path.join(root, 'home');
@@ -70,4 +78,47 @@ test('Safe session IDs retain annotation fallback and upstream title precedence'
   writeFileSync(path.join(annotations, `${f.sessionId}.pbtxt`), 'title: "Local title"\n');
   assert.equal(f.run().output, `Local title* (${f.sessionId})`);
   assert.equal(f.run({ conversation_title: 'Upstream title' }).output, `Upstream title (${f.sessionId})`);
+});
+
+test('A fresh HOME can cache successful usage and reuse it without ccusage', () => {
+  const f = fixture();
+  const payload = { cost: { total_cost_usd: 1.25 } };
+  const first = f.run(payload, usage(4.5, 12));
+  assert.equal(first.stderr, '');
+  assert.equal(first.output, `$ 1.25 ($4.50 today) · (${f.sessionId})`);
+  const cached = f.run(payload);
+  assert.equal(cached.stderr, '');
+  assert.equal(cached.output, first.output);
+});
+
+test('A failed usage refresh preserves prior costs and retries successfully', () => {
+  const f = fixture();
+  const payload = { cost: { total_cost_usd: 1.25 } };
+  const original = f.run(payload, usage(4.5, 12));
+  for (let i = 0; i < 9; i++) assert.equal(f.run(payload).output, original.output);
+  const failed = f.run(payload, { ...usage(99, 99), CCUSAGE_STATUS: '1' });
+  assert.equal(failed.stderr, '');
+  assert.equal(failed.output, original.output);
+  const recovered = f.run(payload, usage(6.75, 15));
+  assert.equal(recovered.stderr, '');
+  assert.equal(recovered.output, `$ 1.25 ($6.75 today) · (${f.sessionId})`);
+});
+
+test('An initial usage failure degrades quietly and the next invocation can recover', () => {
+  const f = fixture();
+  const payload = { cost: { total_cost_usd: 1.25 } };
+  const failed = f.run(payload);
+  assert.equal(failed.stderr, '');
+  assert.equal(failed.output, `$ 1.25 · (${f.sessionId})`);
+  assert.equal(f.run(payload, usage(4.5, 12)).output, `$ 1.25 ($4.50 today) · (${f.sessionId})`);
+});
+
+test('An incomplete usage response cannot replace previously displayed costs', () => {
+  const f = fixture();
+  const payload = { cost: { total_cost_usd: 1.25 } };
+  const original = f.run(payload, usage(4.5, 12));
+  for (let i = 0; i < 9; i++) f.run(payload);
+  const malformed = f.run(payload, { CCUSAGE_STATUS: '0', CCUSAGE_JSON: '{}' });
+  assert.equal(malformed.stderr, '');
+  assert.equal(malformed.output, original.output);
 });

@@ -136,29 +136,34 @@ load_cost_cache() {
     now=$(date +%s)
 
     local cache_date cache_ts cached_cost cached_mtd call_count cache_source
-    { read -r cache_date; read -r cache_ts; read -r cached_cost;
-      read -r cached_mtd; read -r call_count; read -r cache_source; } < "$cache_file" 2>/dev/null
+    if [ -r "$cache_file" ]; then
+        { read -r cache_date; read -r cache_ts; read -r cached_cost;
+          read -r cached_mtd; read -r call_count; read -r cache_source; } < "$cache_file"
+    fi
     call_count=$(( ${call_count:-0} + 1 ))
 
     if [ "$cache_date" != "$today" ] || [ -z "$cached_cost" ] || \
        [ $(( now - ${cache_ts:-0} )) -ge 600 ] || [ "$call_count" -ge 10 ]; then
         local fresh_json fresh_cost fresh_mtd
-        fresh_json=$(npx ccusage claude daily --since "$(date +%Y-%m-01)" --json 2>/dev/null)
-        read -r fresh_cost fresh_mtd < <(echo "$fresh_json" | python3 -c "
+        if fresh_json=$(npx ccusage claude daily --since "$(date +%Y-%m-01)" --json 2>/dev/null); then
+            read -r fresh_cost fresh_mtd < <(echo "$fresh_json" | python3 -c "
 import sys, json
 data = json.load(sys.stdin)
 today = '$(date +%Y-%m-%d)'
-daily = next((d['totalCost'] for d in data.get('daily', []) if d['date'] == today), 0)
-mtd = data.get('totals', {}).get('totalCost', 0)
+daily = next((d['totalCost'] for d in data['daily'] if d['date'] == today), 0)
+mtd = data['totals']['totalCost']
 print(f'{daily:.2f} {mtd:.2f}')
 " 2>/dev/null)
-        if [ -n "$fresh_cost" ]; then
+        fi
+        if [ -n "$fresh_cost" ] && [ -n "$fresh_mtd" ]; then
+            mkdir -p "$HOME/.cache"
             printf "%s\n%s\n%s\n%s\n%s\n%s\n" "$today" "$now" "$fresh_cost" "$fresh_mtd" "0" "live" > "$cache_file"
             _g_daily_cost="$fresh_cost" _g_mtd_cost="$fresh_mtd" _g_cost_source="live"
             return
         fi
     fi
 
+    [ -n "$cached_cost" ] && [ -n "$cached_mtd" ] || return
     printf "%s\n%s\n%s\n%s\n%s\n%s\n" "$cache_date" "${cache_ts:-$now}" "$cached_cost" "$cached_mtd" "$call_count" "cache" > "$cache_file"
     _g_daily_cost="$cached_cost" _g_mtd_cost="$cached_mtd" _g_cost_source="cache"
 }
