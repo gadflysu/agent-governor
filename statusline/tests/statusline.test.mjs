@@ -122,3 +122,32 @@ test('An incomplete usage response cannot replace previously displayed costs', (
   assert.equal(malformed.stderr, '');
   assert.equal(malformed.output, original.output);
 });
+
+test('Git merge state is displayed when invoked outside the payload repository', () => {
+  const f = fixture();
+  const repo = path.join(f.root, 'project');
+  mkdirSync(repo);
+  const git = (args, expectedStatus = 0) => {
+    const result = spawnSync('git', [
+      '-c', 'user.name=Statusline Test', '-c', 'user.email=statusline@example.com',
+      '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null',
+      ...args,
+    ], { cwd: repo, env: f.env, encoding: 'utf8', timeout: 15000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, expectedStatus, `${result.stdout}\n${result.stderr}`);
+  };
+  git(['init', '--initial-branch=main']);
+  writeFileSync(path.join(repo, 'file.txt'), 'base\n');
+  git(['add', 'file.txt']);
+  git(['commit', '-m', 'Base']);
+  git(['checkout', '-b', 'topic']);
+  writeFileSync(path.join(repo, 'file.txt'), 'topic\n');
+  git(['commit', '-am', 'Topic change']);
+  git(['checkout', 'main']);
+  writeFileSync(path.join(repo, 'file.txt'), 'main\n');
+  git(['commit', '-am', 'Main change']);
+  git(['merge', 'topic'], 1);
+  const result = f.run({ workspace: { current_dir: repo } });
+  assert.equal(result.stderr, '');
+  assert.match(result.output, /^main merge ~1 · /);
+});

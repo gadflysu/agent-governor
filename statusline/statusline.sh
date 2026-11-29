@@ -351,7 +351,7 @@ add_git_info() {
     (( stash_count > 0 )) && res="${res} *${stash_count}"
 
     local git_dir action=""
-    git_dir=$(git -C "$gd" rev-parse --git-dir 2>/dev/null)
+    git_dir=$(git -C "$gd" rev-parse --absolute-git-dir 2>/dev/null)
     if [ -n "$git_dir" ]; then
         if   [ -f "${git_dir}/MERGE_HEAD" ];                                       then action="merge"
         elif [ -d "${git_dir}/rebase-merge" ] || [ -d "${git_dir}/rebase-apply" ]; then action="rebase"
