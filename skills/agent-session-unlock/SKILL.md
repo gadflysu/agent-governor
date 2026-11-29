@@ -116,7 +116,7 @@ The script executes the safe escalation ladder:
 2. **Fail-Closed Gate**: If state is `UNKNOWN_STATE`, aborts immediately with non-zero exit code (ignoring `--force`).
 3. Sends `SIGTERM` (signal 15) to allow clean database WAL checkpointing and lock release.
 4. Waits a bounded grace period (`--timeout <sec>`, default 3s) for orderly shutdown, verifying process table and filtering zombies.
-5. Re-verifies child process identities before sending cleanup `SIGTERM`.
+5. Snapshots each child's PID, start time, command, and parent PID before signaling the holder, then re-verifies identity and ownership before cleanup `SIGTERM`. Skips and warns on missing, changed, unobservable, or zombie children, even with `--force`. Allows reparenting to init (PID 1) only for an unchanged child whose original parent is proven dead (`ESRCH`).
 6. If the verified target process is unresponsive and `--force` was passed, escalates to `SIGKILL` (re-verifying start time first).
 7. Verifies via `lsof` that the lock is completely released. If still held, exits with code 1.
 

@@ -207,8 +207,14 @@ export function getProcessInfo(pid, tmuxPanes = null, adapter = systemAdapter) {
     for (const cpidStr of childRes.stdout.split('\n')) {
       const cpid = parseInt(cpidStr.trim(), 10);
       if (cpid) {
-        const cCmdRes = adapter.spawn('ps', ['-o', 'command=', '-p', String(cpid)]);
-        children.push({ pid: cpid, command: cCmdRes.ok ? cCmdRes.stdout : 'unknown' });
+        const childRes = adapter.spawn('ps', ['-o', 'pid=,ppid=,lstart=,command=', '-p', String(cpid)]);
+        const identity = childRes.ok && childRes.stdout.trim().match(/^(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\S+)\s+(.*)$/);
+        children.push({
+          pid: cpid,
+          ppid: identity && Number(identity[1]) === cpid ? Number(identity[2]) : null,
+          startTime: identity && Number(identity[1]) === cpid ? identity[3] : null,
+          command: identity && Number(identity[1]) === cpid ? identity[4] : 'unknown'
+        });
       }
     }
   }
@@ -958,12 +964,24 @@ export function cmdUnlock(sessionId, options = {}, adapter = systemAdapter) {
   // Step 3: Check children & clean up
   if (proc.children && proc.children.length > 0) {
     for (const child of proc.children) {
-      if (isProcessAlive(child.pid, adapter)) {
-        try {
-          adapter.kill(child.pid, 'SIGTERM');
-          adapter.log(`-> Cleaned child process PID ${child.pid}`);
-        } catch {}
+      if (!child.startTime || child.ppid !== holder.pid) {
+        adapter.warn(`[WARNING] Skipped child PID ${child.pid}: initial identity could not be verified.`);
+        continue;
       }
+      const liveChild = getProcessInfo(child.pid, new Map(), adapter);
+      const parentMatches = liveChild.ppid === child.ppid ||
+        (liveChild.ppid === 1 && checkParentLiveness(holder.pid, adapter).dead);
+      if (!liveChild.exists || liveChild.pid !== child.pid ||
+          liveChild.startTime !== child.startTime || liveChild.command !== child.command ||
+          !parentMatches ||
+          liveChild.stat.startsWith('Z')) {
+        adapter.warn(`[WARNING] Skipped child PID ${child.pid}: identity changed or could not be verified.`);
+        continue;
+      }
+      try {
+        adapter.kill(child.pid, 'SIGTERM');
+        adapter.log(`-> Cleaned child process PID ${child.pid}`);
+      } catch {}
     }
   }
 

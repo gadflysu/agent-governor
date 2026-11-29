@@ -92,6 +92,50 @@ function createLockedSessionAdapter({ agent = 'agy', lockCode = 1, lockOutput = 
   });
 }
 
+function createChildCleanupAdapter({ before = {}, after = {}, parentSurvives = false, parentProbeError, agent = 'agy' } = {}) {
+  let parentSignalled = false;
+  const originalChild = { startTime: 'Fri Oct 9 09:00:01 2026', ppid: 12345, command: 'node helper.mjs', ...before };
+  const currentChild = { ...originalChild, ...after };
+  const mock = createLockedSessionAdapter({
+    agent,
+    spawn: (cmd, args) => {
+      if (cmd === 'lsof' && parentSignalled) {
+        return { ok: false, code: 1, stdout: '', stderr: '' };
+      }
+      if (cmd === 'pgrep') {
+        return { ok: true, code: 0, stdout: args[1] === '12345' ? '2001' : '', stderr: '' };
+      }
+      if (cmd === 'ps' && args.at(-1) === '2001') {
+        const child = parentSignalled ? currentChild : originalChild;
+        if (child.observation) return child.observation;
+        let stdout = child.command;
+        if (args[1] === 'stat=') stdout = child.stat || 'S';
+        else if (args[1] === 'pid=,ppid=,lstart=,command=') stdout = `2001 ${child.ppid} ${child.startTime} ${child.command}`;
+        else if (args[1].startsWith('pid=')) stdout = `2001 ${child.ppid} 12345 12345 ttys001 ${child.stat || 'S'} ${child.startTime} ${child.command}`;
+        return { ok: true, code: 0, stdout, stderr: '' };
+      }
+      if (cmd === 'ps' && args[1] === 'stat=') {
+        return { ok: true, code: 0, stdout: 'S', stderr: '' };
+      }
+    }
+  });
+  mock.kill = (pid, sig) => {
+    if (sig === 0) {
+      if (pid === 12345 && parentSignalled && parentProbeError) {
+        throw Object.assign(new Error(parentProbeError), { code: parentProbeError });
+      }
+      if (pid === 12345 && parentSignalled && !parentSurvives) {
+        throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+      }
+      return;
+    }
+    mock._state.killed.push({ pid, sig });
+    if (pid === 12345 && sig === 'SIGTERM') parentSignalled = true;
+  };
+  mock.sleep = (ms) => { mock._state.nowTime += ms; };
+  return mock;
+}
+
 test('AGY and Codex session platform detection', () => {
   const mock = createMockAdapter({
     fs: {
@@ -336,3 +380,106 @@ test('importing the CLI does not dispatch commands', () => {
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, '');
 });
+
+test('unlock skips a child PID reused during the parent shutdown grace period', () => {
+  const mock = createChildCleanupAdapter({ after: { startTime: 'Fri Oct 9 09:10:01 2026' } });
+
+  cmdUnlock('test-session', { agent: 'agy', force: true }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+  assert.ok(mock._state.warns.some(line => line.includes('2001')));
+  assert.equal(mock._state.exitCode, 0);
+});
+
+test('unlock skips a child whose executable changes before cleanup', () => {
+  const mock = createChildCleanupAdapter({ after: { command: 'node unrelated-job.mjs' } });
+
+  cmdUnlock('test-session', { agent: 'agy', force: true }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+  assert.ok(mock._state.warns.some(line => line.includes('2001')));
+});
+
+test('unlock skips a PID that no longer belongs to the target at initial child inspection', () => {
+  const mock = createChildCleanupAdapter({ before: { ppid: 9999 } });
+
+  cmdUnlock('test-session', { agent: 'agy', force: true }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+  assert.ok(mock._state.warns.some(line => line.includes('2001')));
+});
+
+test('unlock skips a child transferred to an unrelated parent before cleanup', () => {
+  const mock = createChildCleanupAdapter({ after: { ppid: 9999 } });
+
+  cmdUnlock('test-session', { agent: 'agy', force: true }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+  assert.ok(mock._state.warns.some(line => line.includes('2001')));
+});
+
+test('unlock cleans an unchanged child adopted by init after its parent exits', () => {
+  const mock = createChildCleanupAdapter({ after: { ppid: 1 } });
+
+  cmdUnlock('test-session', { agent: 'agy' }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }, { pid: 2001, sig: 'SIGTERM' }]);
+  assert.equal(mock._state.exitCode, 0);
+});
+
+test('unlock reports skipped cleanup when a child cannot be observed even with force', () => {
+  const mock = createChildCleanupAdapter({ after: { observation: { ok: false, code: 2, stdout: '', stderr: 'ps: Permission denied' } } });
+
+  cmdUnlock('test-session', { agent: 'agy', force: true }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+  assert.ok(mock._state.warns.some(line => line.includes('2001')));
+});
+
+test('unlock requires proven parent exit before cleaning a child adopted by init', () => {
+  const mock = createChildCleanupAdapter({ after: { ppid: 1 }, parentSurvives: true, parentProbeError: 'EPERM' });
+
+  cmdUnlock('test-session', { agent: 'agy', force: true }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+  assert.ok(mock._state.warns.some(line => line.includes('2001')));
+});
+
+for (const agent of ['agy', 'codex']) {
+  for (const [description, scenario] of [
+    ['initial observation fails', { before: { observation: { ok: false, code: 2, stdout: '', stderr: 'ps: Permission denied' } } }],
+    ['initial observation is malformed', { before: { startTime: 'unparseable' } }],
+    ['initial observation returns a different PID', { before: { observation: { ok: true, code: 0, stdout: '2002 12345 Fri Oct 9 09:00:01 2026 node helper.mjs', stderr: '' } } }],
+    ['child disappears before cleanup', { after: { observation: { ok: false, code: 1, stdout: '', stderr: '' } } }],
+    ['cleanup observation is malformed', { after: { startTime: 'unparseable' } }],
+    ['child becomes a zombie', { after: { stat: 'Z' } }],
+    ['child moves to init while original parent remains alive', { after: { ppid: 1 }, parentSurvives: true }]
+  ]) {
+    test(`${agent} unlock skips unsafe child cleanup when ${description}`, () => {
+      const mock = createChildCleanupAdapter({ agent, ...scenario });
+
+      cmdUnlock('test-session', { agent, timeout: '1' }, mock);
+
+      assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+      assert.ok(mock._state.warns.some(line => line.includes('2001')));
+    });
+  }
+
+  test(`${agent} unlock still cleans a verified child while its original parent remains alive`, () => {
+    const mock = createChildCleanupAdapter({ agent, parentSurvives: true });
+
+    cmdUnlock('test-session', { agent, timeout: '1' }, mock);
+
+    assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }, { pid: 2001, sig: 'SIGTERM' }]);
+    assert.equal(mock._state.exitCode, 0);
+  });
+
+  test(`${agent} unlock dry-run leaves parent and child untouched`, () => {
+    const mock = createChildCleanupAdapter({ agent });
+
+    cmdUnlock('test-session', { agent, dryRun: true }, mock);
+
+    assert.deepEqual(mock._state.killed, []);
+    assert.ok(mock._state.logs.some(line => line.includes('[DRY-RUN]')));
+  });
+}
