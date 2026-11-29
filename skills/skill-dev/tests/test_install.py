@@ -147,6 +147,41 @@ class InstallSkillTests(unittest.TestCase):
         self.assertEqual(self.snapshot(source), expected)
         self.assert_adapters("project", "symlink", expected)
 
+    def test_adapter_directory_source_is_preserved(self):
+        for adapter_dir, scope in ((".claude", "global"), (".claude", "project"), (".gemini", "global")):
+            for mode in ("symlink", "copy"):
+                with self.subTest(adapter_dir=adapter_dir, scope=scope, mode=mode):
+                    case = self.root / f"{adapter_dir.strip('.')}-{scope}-{mode}"
+                    case.mkdir()
+                    with mock.patch.object(Path, "home", return_value=case), \
+                            mock.patch.object(Path, "cwd", return_value=case):
+                        source = self.make_skill(case / adapter_dir / "skills")
+                        expected = self.snapshot(source)
+                        self.install(source, scope=scope, claude_mode=mode, gemini_mode=mode)
+                        self.assertTrue(source.is_dir(), "Adapter source was deleted")
+                        self.assertFalse(source.is_symlink())
+                        self.assertEqual(self.snapshot(source), expected)
+                        canonical = case / ".agents" / "skills" / source.name
+                        self.assertTrue(canonical.is_symlink())
+                        self.assertEqual(canonical.resolve(), source.resolve())
+                        self.assertEqual(self.snapshot(canonical), expected)
+
+    def test_symlinked_adapter_converts_to_copy_without_deleting_external_source(self):
+        source = self.make_skill(self.root / "repo")
+        expected = self.snapshot(source)
+        self.install(source, scope="global", claude_mode="symlink", gemini_mode="symlink")
+        claude_dest = self.root / ".claude" / "skills" / source.name
+        gemini_dest = self.root / ".gemini" / "skills" / source.name
+        self.assertTrue(claude_dest.is_symlink())
+        self.assertTrue(gemini_dest.is_symlink())
+        self.install(source, scope="global", claude_mode="copy", gemini_mode="copy")
+        self.assertTrue(source.is_dir())
+        self.assertEqual(self.snapshot(source), expected)
+        self.assertFalse(claude_dest.is_symlink())
+        self.assertFalse(gemini_dest.is_symlink())
+        with mock.patch.object(self, "root", self.root):
+            self.assert_adapters("global", "copy", expected)
+
 
 if __name__ == "__main__":
     unittest.main()

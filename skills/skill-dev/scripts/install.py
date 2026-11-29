@@ -60,6 +60,45 @@ def check_status(skill_name: str, scope: str = "global"):
     print("")
 
 
+def _provision_adapter(
+    label: str,
+    source: Path,
+    dest_dir: Path,
+    dest: Path,
+    agents_dest: Path,
+    mode: str,
+    dry_run: bool,
+):
+    """Provision a platform adapter directory, preserving an in-place source directory."""
+    if not dest.is_symlink() and source == dest.resolve():
+        print(f"  Source is already the {label} adapter; preserving: {dest}")
+        return
+    if dry_run:
+        print(f"  [DRY-RUN] Would provision {dest} via mode '{mode}' pointing to {agents_dest}")
+        return
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if dest.exists() or dest.is_symlink():
+        if dest.is_symlink():
+            dest.unlink()
+        else:
+            shutil.rmtree(dest)
+
+    if mode == "symlink":
+        target = agents_dest if agents_dest.exists() else source
+        try:
+            dest.symlink_to(target)
+            print(f"  Created {label} symlink: {dest} -> {target}")
+            return
+        except Exception as e:
+            shutil.copytree(source, dest)
+            print(f"  Symlink failed ({e}), copied skill to: {dest}")
+            return
+
+    shutil.copytree(source, dest)
+    print(f"  Copied standalone copy to: {dest}")
+
+
 def install_skill(
     source_path: str,
     scope: str = "global",
@@ -115,55 +154,15 @@ def install_skill(
     # Step 2: Claude Code Adapter (~/.claude/skills)
     print(f"\n[2/3] Claude Code Adapter (.claude/skills)")
     claude_dest = claude_dir / skill_name
-    if dry_run:
-        print(f"  [DRY-RUN] Would provision {claude_dest} via mode '{claude_mode}' pointing to {agents_dest}")
-    else:
-        claude_dir.mkdir(parents=True, exist_ok=True)
-        if claude_dest.exists() or claude_dest.is_symlink():
-            if claude_dest.is_symlink():
-                claude_dest.unlink()
-            else:
-                shutil.rmtree(claude_dest)
-
-        if claude_mode == "symlink":
-            # Symlink to the canonical agents destination
-            target = agents_dest if agents_dest.exists() else source
-            try:
-                claude_dest.symlink_to(target)
-                print(f"  Created Claude symlink: {claude_dest} -> {target}")
-            except Exception as e:
-                shutil.copytree(source, claude_dest)
-                print(f"  Symlink failed ({e}), copied skill to: {claude_dest}")
-        else:
-            shutil.copytree(source, claude_dest)
-            print(f"  Copied standalone copy to: {claude_dest}")
+    _provision_adapter("Claude", source, claude_dir, claude_dest, agents_dest, claude_mode, dry_run)
 
     # Step 3: Antigravity Shared Adapter (~/.gemini/skills)
     print(f"\n[3/3] Antigravity Shared Adapter (.gemini/skills)")
     gemini_dest = gemini_dir / skill_name
     if gemini_dir == agents_dir:
         print(f"  Project scope: Antigravity discovers .agents/skills natively (already provisioned in [1/3]).")
-    elif dry_run:
-        print(f"  [DRY-RUN] Would provision {gemini_dest} via mode '{gemini_mode}' pointing to {agents_dest}")
     else:
-        gemini_dir.mkdir(parents=True, exist_ok=True)
-        if gemini_dest.exists() or gemini_dest.is_symlink():
-            if gemini_dest.is_symlink():
-                gemini_dest.unlink()
-            else:
-                shutil.rmtree(gemini_dest)
-
-        if gemini_mode == "symlink":
-            target = agents_dest if agents_dest.exists() else source
-            try:
-                gemini_dest.symlink_to(target)
-                print(f"  Created Antigravity symlink: {gemini_dest} -> {target}")
-            except Exception as e:
-                shutil.copytree(source, gemini_dest)
-                print(f"  Symlink failed ({e}), copied skill to: {gemini_dest}")
-        else:
-            shutil.copytree(source, gemini_dest)
-            print(f"  Copied standalone copy to: {gemini_dest}")
+        _provision_adapter("Antigravity", source, gemini_dir, gemini_dest, agents_dest, gemini_mode, dry_run)
 
     print(f"\nSUCCESS: Skill '{skill_name}' successfully installed and ready for all 4 agents!\n")
     return True
