@@ -204,20 +204,31 @@ test("Parallel preserves complete search expressions and domain constraints", as
 });
 
 test("Parallel retains secondary keyword queries for plain searches", async () => {
-  const plainQuery = "one two three four five six seven eight nine ten eleven twelve thirteen";
-  let call;
-  const h = harness((value) => {
-    call = value;
-    return successfulResult("https://result.test/");
-  });
-  await runSearch(
-    { query: plainQuery, provider: "parallel" },
-    { env: {}, now: 1000, clientFactory: h.clientFactory },
-  );
-  assert.deepEqual(call.arguments, {
-    objective: plainQuery,
-    search_queries: [plainQuery, "seven eight nine ten eleven twelve"],
-  });
+  const cases = [
+    {
+      query: "one two three four five six seven eight nine ten eleven twelve thirteen",
+      secondary: "seven eight nine ten eleven twelve",
+    },
+    {
+      query: "one two and four five or seven not nine ten eleven twelve thirteen",
+      secondary: "seven not nine ten eleven twelve",
+    },
+  ];
+  for (const item of cases) {
+    let call;
+    const h = harness((value) => {
+      call = value;
+      return successfulResult("https://result.test/");
+    });
+    await runSearch(
+      { query: item.query, provider: "parallel" },
+      { env: {}, now: 1000, clientFactory: h.clientFactory },
+    );
+    assert.deepEqual(call.arguments, {
+      objective: item.query,
+      search_queries: [item.query, item.secondary],
+    });
+  }
 });
 
 test("Tavily maps depth values and count arguments are integers", async () => {

@@ -197,7 +197,7 @@ function orderFrom(first: ProviderId): ProviderId[] {
 
 function keywordQueries(query: string): string[] {
   // Whitespace reduction cannot preserve search operators or quoted phrases.
-  if (/[()"]|\b(?:AND|OR|NOT)\b|(?:^|\s)-?[a-z][\w-]*:/i.test(query)) return [query];
+  if (/[()"]|\b(?:AND|OR|NOT)\b|(?:^|\s)-?[a-zA-Z][\w-]*:/.test(query)) return [query];
   const words = query.split(/\s+/).filter(Boolean).slice(0, 12);
   if (words.length <= 6) return [query];
   const middle = Math.ceil(words.length / 2);
