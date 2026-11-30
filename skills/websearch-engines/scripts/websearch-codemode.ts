@@ -87,6 +87,11 @@ function parseArgs(argv: string[]): Record<string, string> {
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith("--")) continue;
+    const equalsIndex = arg.indexOf("=");
+    if (equalsIndex !== -1) {
+      out[arg.slice(2, equalsIndex)] = arg.slice(equalsIndex + 1);
+      continue;
+    }
     const key = arg.slice(2);
     const next = argv[i + 1];
     if (next !== undefined && !next.startsWith("--")) {
@@ -191,6 +196,8 @@ function orderFrom(first: ProviderId): ProviderId[] {
 }
 
 function keywordQueries(query: string): string[] {
+  // Whitespace reduction cannot preserve search operators or quoted phrases.
+  if (/[()"]|\b(?:AND|OR|NOT)\b|(?:^|\s)-?[a-z][\w-]*:/i.test(query)) return [query];
   const words = query.split(/\s+/).filter(Boolean).slice(0, 12);
   if (words.length <= 6) return [query];
   const middle = Math.ceil(words.length / 2);

@@ -173,6 +173,53 @@ test("keyless headers follow contract and unsupported arguments stay absent", as
   }
 });
 
+test("Parallel preserves complete search expressions and domain constraints", async () => {
+  const cases = [
+    { query: "climate policy report", domains: ["a.test", "b.test"], excludeDomains: ["c.test"] },
+    { query: "one two three four five six seven eight nine ten eleven twelve thirteen fourteen", domains: ["a.test", "b.test"], excludeDomains: ["c.test", "d.test"] },
+    { query: "one two three four five six seven", domains: ["a.test"] },
+    { query: "one two three four five six seven", excludeDomains: ["c.test"] },
+    { query: "climate policy report (site:a.test OR site:b.test) -site:c.test" },
+    { query: 'one two three four five "six seven eight"' },
+    { query: "one two three four five six AND seven NOT eight OR nine" },
+  ];
+
+  for (const opts of cases) {
+    const calls = [];
+    const h = harness((call) => {
+      calls.push(call);
+      return successfulResult("https://a.test/result");
+    });
+    const result = await runSearch(
+      { ...opts, provider: "parallel" },
+      { env: {}, now: 1000, clientFactory: h.clientFactory },
+    );
+    const effective = buildEffectiveQuery(opts.query, opts.domains, opts.excludeDomains);
+    assert.equal(result.hits.length, 1);
+    assert.deepEqual(calls, [{
+      name: "web_search",
+      arguments: { objective: effective, search_queries: [effective] },
+    }], opts.query);
+  }
+});
+
+test("Parallel retains secondary keyword queries for plain searches", async () => {
+  const plainQuery = "one two three four five six seven eight nine ten eleven twelve thirteen";
+  let call;
+  const h = harness((value) => {
+    call = value;
+    return successfulResult("https://result.test/");
+  });
+  await runSearch(
+    { query: plainQuery, provider: "parallel" },
+    { env: {}, now: 1000, clientFactory: h.clientFactory },
+  );
+  assert.deepEqual(call.arguments, {
+    objective: plainQuery,
+    search_queries: [plainQuery, "seven eight nine ten eleven twelve"],
+  });
+});
+
 test("Tavily maps depth values and count arguments are integers", async () => {
   for (const [type, depth] of [["auto", "basic"], ["fast", "fast"], ["deep", "advanced"]]) {
     let actual;
@@ -839,6 +886,44 @@ test("built CLI all-cooling smoke prints JSON", () => {
     const result = JSON.parse(process.stdout);
     assert.equal(result.hits.length, 0);
     assert.ok(result.attempts.some((line) => line.startsWith("all cooling until")));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("built CLI accepts inline assignments, mixed syntax, and last-option precedence", () => {
+  const directory = getTestTempDir("websearch-cli-args-");
+  const sessionPath = join(directory, "session.json");
+  const bundle = new URL("./websearch-codemode.mjs", import.meta.url).pathname;
+  const cliQuery = "climate topic=value=one";
+  const cases = [
+    { args: [`--query=${cliQuery}`, "--provider=exa"], provider: "exa", query: cliQuery },
+    { args: ["--query", cliQuery, "--provider=parallel", "--freshness", "day"], provider: "parallel", query: cliQuery },
+    { args: ["--query=old", "--query", cliQuery, "--provider=exa", "--provider", "tavily"], provider: "tavily", query: cliQuery },
+    { args: ["--query", cliQuery, "--provider", "exa", "--provider=firecrawl"], provider: "firecrawl", query: cliQuery },
+    { args: ["--query=--literal=value", "--provider=exa"], provider: "exa", query: "--literal=value" },
+  ];
+  try {
+    const until = new Date(Date.now() + 3_600_000).toISOString();
+    const cooldowns = Object.fromEntries(
+      ["exa", "firecrawl", "parallel", "tavily"].map((provider) => [provider, until]),
+    );
+    writeFileSync(sessionPath, JSON.stringify({ sticky: null, cooldowns }));
+    for (const item of cases) {
+      const child = spawnSync(process.execPath, [bundle, "--session", sessionPath, ...item.args], {
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      assert.equal(child.status, 0, child.stderr);
+      const result = JSON.parse(child.stdout);
+      assert.equal(result.pick, `pick: pinned ${item.provider} (cooling; failover enabled)`);
+      assert.ok(result.attempts.includes(`search: [${item.query}] via ${item.provider} -> skipped cooling`));
+    }
+    const emptyQuery = spawnSync(process.execPath, [
+      bundle, "--session", sessionPath, "--query", "previous query", "--query=", "--provider=exa",
+    ], { encoding: "utf8", timeout: 5000 });
+    assert.equal(emptyQuery.status, 1);
+    assert.match(emptyQuery.stderr, /query must be at least 2 chars/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

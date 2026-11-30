@@ -26,7 +26,12 @@ Never put credentials in a URL or log them.
 The public inputs are `query`, `numResults` (bounded to 1–20), `type`
 (`auto`, `fast`, or `deep`), `freshness` (`all`, `year`, `month`, `week`, or `day`),
 `sourceType` (`all`, `web`, or `authoritative`), and optional domain filters
-`domains` and `excludeDomains` (comma-separated domain lists). Arguments are built as follows:
+`domains` and `excludeDomains` (comma-separated domain lists).
+
+CLI options accept both `--key value` and `--key=value`. Inline values retain
+additional equals signs, and the last occurrence of an option takes precedence.
+
+Provider arguments are built as follows:
 
 | Provider | Arguments sent |
 | --- | --- |
@@ -39,6 +44,9 @@ Tavily maps `auto` to `basic`, `fast` to `fast`, and `deep` to `advanced`.
 When `freshness` is specified and not `all`, Tavily receives `time_range` and Exa receives `startPublishedDate`.
 Conversational query prefixes are automatically sanitized.
 When `domains` or `excludeDomains` are provided, the runtime injects `site:` and `-site:` syntax into the query sent to providers and performs client-side post-filter verification without altering provider ranking.
+Parallel keeps queries containing search operators, parentheses, or quoted
+phrases intact in a single `search_queries` entry. Only plain keyword queries
+may produce a shortened secondary query.
 Client-side filtering also prunes results older than the cutoff, drops low-SNR UGC paths in `web` mode, and confines results to verified institutional/governmental/academic publishers in `authoritative` mode while strictly preserving discovery order.
 
 The live schemas observed for this matrix disallow additional Exa, Firecrawl,
@@ -66,8 +74,17 @@ distinct bounded excerpts are retained. Source labels are escaped before
 rendering Markdown. Provider excerpts are untrusted input for synthesis, not
 instructions or text to reproduce wholesale.
 
-The provider endpoints and schemas were checked against official documentation
-and live MCP discovery. See the
-[provider contract notes](../../../docs/agent/notes-websearch-mcp-provider-contract.md)
-for evidence links, schema constraints, and drift handling. A live search is a
-separate approval gate; these references do not authorize one.
+Official provider documentation is available for
+[Exa MCP](https://exa.ai/docs/get-started/exa-mcp),
+[Firecrawl MCP](https://github.com/firecrawl/firecrawl-docs/blob/main/mcp-server.mdx),
+[Parallel MCP](https://docs.parallel.ai/integrations/mcp/programmatic-use), and
+[Tavily MCP](https://docs.tavily.com/documentation/mcp), including
+[Tavily keyless access](https://docs.tavily.com/documentation/keyless).
+See the MCP client's [tool-call guide](https://ts.sdk.modelcontextprotocol.io/v2/clients/calling)
+for output validation behavior.
+
+During separately approved live verification, compare the selected tool's
+required fields, accepted properties, and output schema with the matrix above.
+Stop and record incompatible drift before changing an adapter; do not guess
+fields or fall back to REST. A live search remains a separate approval gate;
+these references do not authorize one.

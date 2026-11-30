@@ -23609,6 +23609,11 @@ function parseArgs(argv) {
   for (let i = 2; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith("--")) continue;
+    const equalsIndex = arg.indexOf("=");
+    if (equalsIndex !== -1) {
+      out[arg.slice(2, equalsIndex)] = arg.slice(equalsIndex + 1);
+      continue;
+    }
     const key = arg.slice(2);
     const next = argv[i + 1];
     if (next !== void 0 && !next.startsWith("--")) {
@@ -23690,6 +23695,7 @@ function orderFrom(first) {
   return [first, ...PROVIDERS.filter((provider) => provider !== first)];
 }
 function keywordQueries(query) {
+  if (/[()"]|\b(?:AND|OR|NOT)\b|(?:^|\s)-?[a-z][\w-]*:/i.test(query)) return [query];
   const words = query.split(/\s+/).filter(Boolean).slice(0, 12);
   if (words.length <= 6) return [query];
   const middle = Math.ceil(words.length / 2);
