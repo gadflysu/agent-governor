@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { promises as fs } from "node:fs";
@@ -522,6 +522,36 @@ function pidIsAlive(pid) {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
+function readProcessStartTime(pid, options = {}) {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  if (typeof options.readProcessStartTime === "function") {
+    const value = options.readProcessStartTime(pid);
+    return typeof value === "string" && value.trim() !== "" ? value.trim().replace(/\s+/g, " ") : null;
+  }
+  try {
+    const output = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      timeout: 1_000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const normalized = output.trim().replace(/\s+/g, " ");
+    return normalized || null;
+  } catch {
+    return null;
+  }
+}
+
+function waiterIsLive(waiter, options = {}) {
+  if (!waiter || !pidIsAlive(waiter.pid)) return false;
+  if (typeof waiter.startTime === "string" && waiter.startTime !== "") {
+    const currentStartTime = readProcessStartTime(waiter.pid, options);
+    // Reclaim only when process identity is affirmatively proven to differ;
+    // restricted sandboxes may block `ps`, in which case fall back to kill(pid, 0).
+    if (currentStartTime !== null && currentStartTime !== waiter.startTime) return false;
+  }
+  return true;
+}
+
 export class GuardLock {
   constructor(directory = join(defaultStateDir(), "lock"), options = {}) {
     this.directory = directory;
@@ -598,9 +628,18 @@ export async function claimWaiter(options = {}) {
     if (!currentFresh && !options.observation) return { winner: false, state: current };
     const base = currentFresh ? current : { ...(current ?? {}), active: true, kind: "boundary", triggeredAt: clock(), finishedAt: null, diagnostics: options.observation?.diagnostics ?? ["QUOTA_UNKNOWN"], observation: options.observation };
     // Reset waits can span hours or days; a live owner must not expire by age.
-    if (base.waiter && pidIsAlive(base.waiter.pid)) return { winner: false, state: base };
+    if (waiterIsLive(base.waiter, options)) return { winner: false, state: base };
     const ownershipToken = randomUUID();
-    const state = { ...base, waiter: { pid: process.pid, claimedAt: clock(), ownershipToken } };
+    const startTime = readProcessStartTime(process.pid, options);
+    const state = {
+      ...base,
+      waiter: {
+        pid: process.pid,
+        claimedAt: clock(),
+        ownershipToken,
+        ...(startTime ? { startTime } : {}),
+      },
+    };
     await store.write(state);
     return { winner: true, ownershipToken, state };
   } finally { await lock.release(); }

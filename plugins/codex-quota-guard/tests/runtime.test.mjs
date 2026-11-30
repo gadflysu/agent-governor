@@ -318,14 +318,64 @@ test("a live waiter retains ownership across long reset waits", async (t) => {
         const first = await claimWaiter({ store, lock: lock(), observation, clock: () => 100 });
         assert.equal(first.winner, true);
         const original = await store.read();
+        await claimBoundary(observation, { store, lock: lock(), clock: () => 100 + elapsed });
+        const refreshed = await store.read();
+        assert.deepEqual(refreshed.waiter, original.waiter);
         const contender = await claimWaiter({ store, lock: lock(), observation, clock: () => 100 + elapsed });
         assert.equal(contender.winner, false);
-        assert.deepEqual(await store.read(), original);
+        assert.deepEqual(await store.read(), refreshed);
         assert.equal(await clearWaiter({ store, lock: lock(), ownershipToken: first.ownershipToken }), true);
         assert.equal((await store.read()).waiter, null);
       } finally { await fs.rm(root, { recursive: true, force: true }); }
     });
   }
+});
+
+test("claimWaiter detects PID reuse via start time and degrades safely when unavailable", async () => {
+  const root = await fs.mkdtemp(join(tmpdir(), "quota-guard-pid-reuse-"));
+  try {
+    const store = new AtomicStateStore(join(root, "state.json"));
+    const lock = () => new GuardLock(join(root, "lock"));
+    const observation = normalizeQuota(payload(98), { now: 0 });
+    const first = await claimWaiter({
+      store,
+      lock: lock(),
+      observation,
+      clock: () => 100,
+      readProcessStartTime: () => "Mon Nov 30 08:00:00 2026",
+    });
+    assert.equal(first.winner, true);
+
+    const sameProcess = await claimWaiter({
+      store,
+      lock: lock(),
+      observation,
+      clock: () => 200,
+      readProcessStartTime: () => "Mon Nov 30 08:00:00 2026",
+    });
+    assert.equal(sameProcess.winner, false);
+
+    const sandboxFallback = await claimWaiter({
+      store,
+      lock: lock(),
+      observation,
+      clock: () => 300,
+      readProcessStartTime: () => null,
+    });
+    assert.equal(sandboxFallback.winner, false);
+
+    const reused = await claimWaiter({
+      store,
+      lock: lock(),
+      observation,
+      clock: () => 400,
+      readProcessStartTime: () => "Mon Nov 30 09:00:00 2026",
+    });
+    assert.equal(reused.winner, true);
+    assert.notEqual(reused.ownershipToken, first.ownershipToken);
+    assert.equal(await clearWaiter({ store, lock: lock(), ownershipToken: first.ownershipToken }), false);
+    assert.equal(await clearWaiter({ store, lock: lock(), ownershipToken: reused.ownershipToken }), true);
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
 test("waiter ownership tokens prevent an exited owner from clearing its replacement", async () => {
