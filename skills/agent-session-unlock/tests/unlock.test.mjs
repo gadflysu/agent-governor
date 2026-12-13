@@ -509,3 +509,42 @@ test('Anti-PID-reuse: cmdUnlock aborts if command drifts within the same startTi
   assert.equal(mock._state.killed.length, 0);
   assert.ok(mock._state.errors.some(e => e.includes('Process identity drift detected')));
 });
+
+test('unlock refuses SIGKILL when the holder command changes during the grace period', () => {
+  let parentSignalled = false;
+  let commandDrifted = false;
+  const mock = createLockedSessionAdapter({
+    agent: 'codex',
+    lockCode: 0,
+    spawn: (cmd, args) => {
+      if (cmd === 'ps' && args[1].startsWith('pid=')) {
+        const command = commandDrifted ? 'unrelated-process' : 'codex';
+        return {
+          ok: true,
+          code: 0,
+          stdout: `12345 1 12345 12345 ttys001 Ss Fri Oct 9 09:00:00 2026 ${command}`,
+          stderr: ''
+        };
+      }
+      if (cmd === 'ps' && args[1] === 'stat=') {
+        return { ok: true, code: 0, stdout: 'S', stderr: '' };
+      }
+      return undefined;
+    }
+  });
+  mock.kill = (pid, sig) => {
+    if (sig === 0) return;
+    mock._state.killed.push({ pid, sig });
+    if (sig === 'SIGTERM') parentSignalled = true;
+  };
+  mock.sleep = (ms) => {
+    mock._state.nowTime += ms;
+    if (parentSignalled) commandDrifted = true;
+  };
+
+  cmdUnlock('test-session', { force: true, timeout: 1, agent: 'codex' }, mock);
+
+  assert.deepEqual(mock._state.killed, [{ pid: 12345, sig: 'SIGTERM' }]);
+  assert.ok(mock._state.warns.some(line => line.includes('prior to SIGKILL')));
+  assert.equal(mock._state.exitCode, 1);
+});
