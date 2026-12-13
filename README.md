@@ -1,10 +1,10 @@
 # Agent Governor
 
-> **A governance layer for coding agents** — applying operational discipline, semantic routing, deterministic execution, physical validation, and recoverable workflows to mature coding agents.
+> **A governance layer for coding agents** — applying operational discipline, semantic routing, explicit execution protocols, physical validation, and recoverable workflows to mature coding agents.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-Just as a mechanical governor physically cuts power when an engine over-revs, Agent Governor triggers hard circuit breakers the moment an AI goes off the rails.
+Agent Governor defines behavioral rules for stopping failed execution loops and recovering from errors. Enforce hard limits with runtime permissions and approval controls.
 
 Stop treating your LLM as a chatbot. Start managing it like a volatile microkernel process.
 
@@ -28,10 +28,10 @@ Every rule in `AGENTS.md` is a lesson learned from a real case in day-to-day sof
 
 - **Supervised Mode by default** — the policy directs the agent to pause at destructive or irreversible actions and wait for your confirmation.
 - **Clarify → Plan → Execute → Verify** pipeline for complex tasks, with a Circuit Breaker that directs autonomous loops to stop after 3 consecutive failures.
-- **`docs/agent/` convention** — AI-generated artifacts stay out of your project root.
+- **`docs/agent/` convention** — AI-generated tracking files (plans, statuses, summaries, and notes) stay out of your project root; implementation files follow the project's architecture.
 - **Reusable skills** — root `skills/` entries support direct skill installation, while `.agents/plugins/marketplace.json` exposes optional Codex plugin bundles.
 
-Reference configuration: [`AGENTS.md`](AGENTS.md?plain=1). Extended design rationale: [`PRINCIPLES.md`](PRINCIPLES.md).
+[`AGENTS.md`](AGENTS.md?plain=1) is the cross-project governance policy deployed by `install.sh`. [`PRINCIPLES.md`](PRINCIPLES.md) explains how to write and maintain `AGENTS.md`; it is not deployed by the installer. See [Contributing](#contributing) for guidance on changing governance rules.
 
 ## Reusable skills and Codex plugins
 
@@ -74,6 +74,14 @@ Then run `./install.sh`. The dependency-free script supports macOS's system Bash
 Place an `AGENTS.md` (or platform equivalent) at project root for project-specific rules. On platforms such as Codex, project guidance can override earlier global guidance. Agent Governor instructs the model to preserve `Safety` and report conflicts, but configuration text alone cannot enforce that policy; use platform security controls for non-negotiable restrictions.
 
 ## Contributing
+
+When changing governance rules in `AGENTS.md`, follow the writing principles in [`PRINCIPLES.md`](PRINCIPLES.md):
+
+- Keep deployed rules applicable across projects; place repository-specific authoring guidance in this README.
+- Write imperative, actionable rules and pair prohibitions with an allowed alternative.
+- Merge overlapping rules, preserve scope qualifiers and safety gates, and keep `AGENTS.md` under 120 lines.
+- Keep routing, safety, workflow, and toolchain responsibilities separate; distinguish behavioral policy from runtime enforcement.
+- Verify the scoped diff, line budget, and relevant checks with tools; report the observed results.
 
 This framework is a living document. PRs that improve structural rigidity and fault-tolerance of agent workflows are welcome. PRs that introduce project-specific business logic or opinionated styling choices are not.
 
