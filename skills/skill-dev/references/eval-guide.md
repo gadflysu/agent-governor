@@ -11,7 +11,7 @@ A skill's instructions might seem clear to a human author, but LLMs can:
 - **Over-trigger**: The skill loads on unrelated queries, polluting context.
 - **Fail Determinism**: The LLM deviates from instructions or misses subtle format constraints.
 
-Use `evals/evals.json` and `eval.py` to screen trigger wording and verify observable task outputs. The trigger checker uses lexical overlap and skill-name checks; it does not invoke an agent or measure real activation rates. For activation, compare baseline and revised instructions using the same model, harness, prompts, and starting state; include intended tasks, adjacent negative cases, and scenarios where complementary optional skills are absent.
+Use `evals/evals.json` and `eval.py` to screen trigger wording and verify observable task outputs. The trigger checker uses lexical overlap and skill-name checks; it does not invoke an agent or measure real activation rates. Interpret reported trigger and avoidance percentages as heuristic screening metrics, not empirical activation rates. For activation, compare baseline and revised instructions using the same model, harness, prompts, and starting state; include intended tasks, adjacent negative cases, and scenarios where complementary optional skills are absent.
 
 ---
 
