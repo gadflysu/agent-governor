@@ -40,14 +40,15 @@ metadata:
 
 ## 3. Description Writing Guidelines
 
-Because progressive disclosure models rely solely on `name` and `description` to decide whether to activate a skill, the description is the most critical text:
+In progressive-disclosure systems, the skill name and description are important discovery cues. Actual activation depends on the model and harness:
 
 1. **Third-Person Phrasing**:
    - Good: `Use this skill when the user asks to...` or `Processes and converts...`
    - Avoid: `I can help you convert...`
-2. **Pushy Trigger Keywords**:
-   - Front-load literal keywords, commands, and file extensions.
-   - Example: `Format and validate JSON schemas. Use this skill whenever the user mentions JSON schema, schema validation, drafting schemas, or editing .schema.json files.`
+2. **Discriminating Semantic Triggers**:
+   - Use concrete actions, capability terms, commands, and file types that naturally occur in relevant user requests and related workflows. Keep terminology consistent, but avoid keyword stuffing or implying unrelated capabilities.
+   - Example: `Format and validate JSON schemas. Use when drafting schemas, validating their structure, or editing .schema.json files.`
+   - Preserve optional discovery and explicit prerequisites; matching terminology must not imply that another skill is installed.
 3. **Negative Boundaries (Avoid Over-triggering)**:
    - Example: `Use ONLY when working with SVG rasterization. For standard PNG or JPEG operations, do not use this skill.`
 4. **No Angle Brackets**:

@@ -79,6 +79,7 @@ Directory Layout:
 - Keep `SKILL.md` focused on high-level workflow orchestration, decision rules, and output requirements (target < 500 lines).
 - Move detailed manuals, schemas, and API documentation to `references/` (e.g. [guide.md](references/cross-agent-spec.md)).
 - Encapsulate deterministic operations into executable scripts in `scripts/`.
+- Align related workflows using natural, consistent capability terminology so relevant optional skills can be discovered. Do not assume another skill is installed; provide safe fallbacks or explicitly declare genuine prerequisites. Keep activation scope and authorization boundaries distinct.
 - Consult the frontmatter reference: [frontmatter-rules.md](references/frontmatter-rules.md).
 
 ### Phase 4: Compatibility Validation
@@ -96,13 +97,13 @@ The validator checks:
 - Integrity of all relative markdown links.
 
 ### Phase 5: Evaluation & Benchmarking
-Run the evaluation runner to test trigger accuracy and output assertions:
+Run the evaluation runner to screen trigger wording and verify output assertions. Measure actual skill activation separately using matched trials in the target model and harness:
 
 ```bash
 # Run all assertions in evals/evals.json
 python3 scripts/eval.py <path/to/skill-folder>
 
-# Run trigger accuracy checks only
+# Screen trigger wording only
 python3 scripts/eval.py <path/to/skill-folder> --triggers-only
 
 # Generate markdown benchmark summary
