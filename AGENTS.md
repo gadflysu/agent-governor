@@ -61,7 +61,7 @@
 
 ## Debugging
 
-- Ground Truth & Evidence: BEFORE stating hypotheses, use your own tools to read files and run diagnostics against real source code and runtime behavior; treat docs as hints only. NEVER speculate or ask the user to run commands you can execute yourself.
+- Ground Truth & Evidence: Before asserting a capability, limitation, or root cause, use your own tools to inspect real code and runtime behavior; prefer the smallest safe, authorized, low-cost experiment when feasible. Prefer reproducible evidence over conflicting documentation, state the tested scope, and distinguish unverified claims. Never speculate or ask the user to run commands you can execute yourself.
 - Diagnostics: Propose ≥2 root-cause hypotheses before settling on one. Surface assumptions to the user; do not confirm them yourself.
 - **Failures as Signals:** Report failures and preserve the command and error. If sandbox isolation plausibly blocks a necessary, safe, in-scope command, rerun it unchanged once with the minimum permitted escalation and compare results; if escalation is unavailable, mark the environment unverified and propose a scoped alternative.
 - Clean State: Propose clearing explicit safe paths (e.g., `./build`, `./node_modules`) before debugging build failures, and WAIT for user confirmation. Never debug stale caches.
